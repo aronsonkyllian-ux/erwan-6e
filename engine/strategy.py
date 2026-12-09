@@ -456,20 +456,26 @@ def asian_study(sessions, cfg, now=None):
         row for row in variants
         if row["kind"] == "range" and row["entry"] == "10:00" and not row["band"] and not row["early"]
     ), None)
-    decision = (
-        "La variante cochée est dans les ordres du jour. Les autres lignes restent des tests."
-        if enabled else
-        "Testé, non retenu. "
-        + (
-            f"Range 10:00–12:00 sans bande : {plain['n']} trades, "
-            f"PF {plain['profit_factor']}, {plain['net_usd_6e']} $ "
-            f"au stop de {cfg.get('min_stop_ticks')} ticks. "
-            if plain else ""
+    secondary = enabled and kind == "va" and entry == "10:00" and not band and not early
+    if secondary:
+        decision = (
+            "VAH/VAL asiatique à partir de 10:00 est la stratégie secondaire du journal papier "
+            "(après les règles d'Erwan). Les autres lignes restent des tests."
         )
-        + "Les bandes ±1σ et ±2σ ne changent pas ce cas, ou ne le rendent pas nettement meilleur. "
-        "VAH/VAL à partir de 10:00 est positif sur trop peu de trades pour être retenu. "
-        "Les entrées dès 09:00 sont perdantes, et aucune entrée n'est prise avant 10:00."
-    )
+    elif enabled:
+        decision = "La variante cochée est dans les ordres du jour. Les autres lignes restent des tests."
+    else:
+        decision = (
+            "Testé, non retenu. "
+            + (
+                f"Range 10:00–12:00 sans bande : {plain['n']} trades, "
+                f"PF {plain['profit_factor']}, {plain['net_usd_6e']} $ "
+                f"au stop de {cfg.get('min_stop_ticks')} ticks. "
+                if plain else ""
+            )
+            + "Les bandes ±1σ et ±2σ ne changent pas ce cas, ou ne le rendent pas nettement meilleur. "
+            "Les entrées dès 09:00 sont perdantes, et aucune entrée n'est prise avant 10:00."
+        )
     for row in variants:
         match = (
             enabled
@@ -478,7 +484,12 @@ def asian_study(sessions, cfg, now=None):
             and int(row["band"] or 0) == band
             and bool(row["early"]) == early
         )
-        row["status"] = "retenu" if match else "testé, non retenu"
+        if match and secondary:
+            row["status"] = "stratégie secondaire"
+        elif match:
+            row["status"] = "retenu"
+        else:
+            row["status"] = "testé, non retenu"
         if match:
             retained = row["id"]
     # Référence hors news, pour rapprocher le prototype (range 10:00 et VA 09:00, sans bande).
@@ -501,4 +512,107 @@ def asian_study(sessions, cfg, now=None):
         "decision": decision,
         "variants": variants,
         "reference_without_news": reference,
+    }
+
+
+def _cmp_stats(trades, sessions):
+    stats = summarize(trades)
+    for key in ("equity", "by_setup", "by_family"):
+        stats.pop(key, None)
+    stats["sessions"] = sessions
+    stats["trades_per_day"] = round(stats["n"] / sessions, 2) if sessions else None
+    return stats
+
+
+def _allow_flatten(session, cfg, now):
+    if now is None:
+        return True
+    from .core import window_bounds
+    tz = ZoneInfo(cfg["timezone"])
+    local = now.astimezone(tz)
+    w0, w1 = window_bounds(session["date"], cfg)
+    if local.date() == session["date"] and w0 <= int(now.timestamp()) < w1:
+        return False
+    return True
+
+
+def _simulate_book(orders, session, cfg, now, limit):
+    from .core import blackouts_for, simulate, trade_cap, window_bounds
+    local = dict(cfg)
+    local["max_trades_per_level"] = limit
+    trades, _states, _open = simulate(
+        orders,
+        session["bars"],
+        local,
+        "conservative",
+        window_bounds(session["date"], local),
+        blackouts_for(session["date"], local),
+        _allow_flatten(session, local, now),
+    )
+    return trades
+
+
+def entry_comparison(replay, cfg, now=None):
+    """1 trade par niveau contre la limite du journal, en conservateur, sans sauter les news.
+
+    Trois livres : règles d'Erwan, VAH/VAL asiatique 10:00, range asiatique 10:00.
+    """
+    from .core import build_orders, trade_cap
+
+    cap = trade_cap(cfg)
+    erwan_cfg = dict(cfg)
+    erwan_cfg["asian_enabled"] = False
+    erwan_cfg["skip_news_days"] = False
+    prepared = []
+    for ctx in replay:
+        session = ctx["session"]
+        if session.get("closed_market") or session.get("too_short"):
+            continue
+        prior = None if session.get("roll") else ctx["prior"]
+        levels = [] if session.get("roll") else ctx["levels"]
+        _mode, _text, orders, _ideas = build_orders(session, prior, erwan_cfg, levels)
+        erwan = [order for order in orders if order.get("family") != "asie"]
+        asian_bars, _overnight, _end = _asian_slice(session, cfg)
+        usable = asian_usable(asian_bars, cfg)
+        va = asian_orders(session, cfg, kind="va", entry_start="10:00", entry_end="12:00", band=0, early=False) if usable else None
+        rng = asian_orders(session, cfg, kind="range", entry_start="10:00", entry_end="12:00", band=0, early=False) if usable else None
+        prepared.append({"session": session, "erwan": erwan, "va": va, "range": rng})
+
+    def run(key, limit):
+        trades = []
+        sessions = 0
+        for row in prepared:
+            orders = row[key]
+            if orders is None:
+                continue
+            sessions += 1
+            trades.extend(_simulate_book(orders, row["session"], cfg, now, limit))
+        return _cmp_stats(trades, sessions)
+
+    books = []
+    for key, label, role in (
+        ("erwan", "Règles d'Erwan (rotation + tendance LVN)", "stratégie principale"),
+        ("va", "VAH/VAL asiatique à partir de 10:00", "stratégie secondaire"),
+        ("range", "Range asiatique haut/bas à partir de 10:00", "référence"),
+    ):
+        books.append({
+            "id": key,
+            "label": label,
+            "role": role,
+            "one": run(key, 1),
+            "multi": run(key, cap),
+        })
+    per_side = float(cfg["commission_6e"])
+    return {
+        "commission_per_side_6e": per_side,
+        "commission_round_trip_6e": round(2 * per_side, 2),
+        "commission_per_side_m6e": float(cfg["commission_m6e"]),
+        "news_skip": bool(cfg.get("skip_news_days")),
+        "paper_limit": cap,
+        "note": (
+            f"Fill conservateur, commission {round(2 * per_side, 2)} $ l'aller-retour sur 1×6E, "
+            "jours d'annonce inclus. La colonne « 1 » est un trade par niveau. "
+            f"La colonne « {cap} » est celle du journal papier."
+        ),
+        "books": books,
     }

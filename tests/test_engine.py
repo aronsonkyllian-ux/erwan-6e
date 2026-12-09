@@ -163,13 +163,17 @@ class FillTests(unittest.TestCase):
         _trades, states, _open = simulate([self.order], bars, self.cfg, "touch", self.window, [], True)
         self.assertEqual(states["val-1"], "invalidé avant la fenêtre")
 
-    def test_news_blackout_cancels_unfilled(self):
+    def test_news_blackout_does_not_fill_or_cancel_the_rest_of_the_day(self):
         start = self.window[0]
-        bars = [bar(start + 60, 110, 112, 105, 111)]
+        inside = [bar(start + 60, 110, 112, 105, 111)]
         blackout = [(start, start + 600, "CPI")]
-        _trades, states, _ = simulate([self.order], bars, self.cfg, "touch", self.window, blackout, True)
-        self.assertEqual(states["val-1"], "annulé news")
-        self.assertEqual(_trades, [])
+        trades, states, _ = simulate([self.order], inside, self.cfg, "touch", self.window, blackout, True)
+        self.assertEqual(trades, [])
+        self.assertNotEqual(states["val-1"], "annulé news")
+        later = inside + [bar(start + 900, 110, 130, 99, 125)]
+        trades, _states, _ = simulate([self.order], later, self.cfg, "touch", self.window, blackout, True)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["reason"], "objectif")
 
 
 class RulesTests(unittest.TestCase):
@@ -196,17 +200,50 @@ class RulesTests(unittest.TestCase):
         cfg["tp_ticks_before"] = 1
         cfg["entry_ticks_ahead"] = 1
         raw = _two_days_around_value()
-        # 7 déc. rotation, 8 déc. idem, 10 déc. roll, 11 déc. sans veille.
+        # 7 déc. rotation, 8 déc. idem, 10 déc. roll sans profil de l'autre échéance,
+        # 11 déc. reprend le profil du 10 (nouvelle échéance).
         extra = _session_bars(date(2026, 12, 10)) + _session_bars(date(2026, 12, 11))
         site = build_site(raw + extra, cfg=cfg, now=datetime(2026, 12, 12, 18, tzinfo=timezone.utc))
         by_date = {plan["date"]: plan for plan in site["plans"]}
         self.assertEqual(by_date["2026-12-10"]["mode"], "roll")
         self.assertEqual(by_date["2026-12-10"]["orders"], [])
-        self.assertEqual(by_date["2026-12-11"]["mode"], "sans_veille")
-        self.assertEqual(by_date["2026-12-11"]["orders"], [])
-        self.assertTrue(all(trade["date"] not in ("2026-12-10", "2026-12-11") for trade in site["backtest"]["touch"]["trades"]))
+        self.assertEqual(by_date["2026-12-11"]["mode"], "rotation")
+        self.assertTrue(by_date["2026-12-11"]["orders"])
+        self.assertTrue(all(order.get("role") == "principale" for order in by_date["2026-12-11"]["orders"]))
+        self.assertTrue(all(trade["date"] != "2026-12-10" for trade in site["backtest"]["touch"]["trades"]))
         self.assertGreaterEqual(site["backtest"]["days"]["roll"], 1)
-        self.assertGreaterEqual(site["backtest"]["days"]["sans_veille"], 1)
+        books = {book["id"]: book for book in site["backtest"]["reentry"]["books"]}
+        self.assertEqual(set(books), {"erwan", "va", "range"})
+        self.assertIn("trades_per_day", books["erwan"]["one"])
+        self.assertIn("net_usd_m6e", books["erwan"]["multi"])
+        self.assertIn("max_dd_usd_6e", books["va"]["one"])
+
+    def test_roll_keeps_same_day_asian_and_next_day_uses_the_new_contract(self):
+        cfg = load_config()
+        cfg["min_rr"] = 0.2
+        cfg["profile_bin_ticks"] = 4
+        priced = []
+        for day in (date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 11)):
+            for bar_ in _asian_day(day)["bars"]:
+                priced.append({
+                    "t": bar_["t"],
+                    "o": bar_["o"] * TICK,
+                    "h": bar_["h"] * TICK,
+                    "l": bar_["l"] * TICK,
+                    "c": bar_["c"] * TICK,
+                    "v": bar_["v"],
+                })
+        site = build_site(priced, cfg=cfg, now=datetime(2026, 12, 11, 18, tzinfo=timezone.utc))
+        by_date = {plan["date"]: plan for plan in site["plans"]}
+        roll = by_date["2026-12-10"]
+        self.assertEqual(roll["mode"], "roll")
+        self.assertTrue(roll["orders"])
+        self.assertTrue(all(order["role"] == "secondaire" for order in roll["orders"]))
+        self.assertTrue(any(order["setup"] == "asian_val" for order in roll["orders"]))
+        nxt = by_date["2026-12-11"]
+        self.assertEqual(nxt["mode"], "rotation")
+        self.assertEqual(nxt["orders"][0]["role"], "principale")
+        self.assertTrue(any(order["role"] == "secondaire" for order in nxt["orders"]))
 
     def test_unbalanced_day_has_no_preplaced_order(self):
         cfg = _tight_cfg()
@@ -298,14 +335,17 @@ class NewsAndTrendTests(unittest.TestCase):
         self.assertTrue(is_news_skip_day(date(2026, 10, 29)))
         self.assertFalse(is_news_skip_day(date(2026, 12, 11)))
 
-    def test_news_day_has_no_orders(self):
+    def test_news_day_is_marked_and_still_traded(self):
         cfg = _tight_cfg()
+        self.assertFalse(cfg.get("skip_news_days"))
         raw = _session_bars(date(2026, 12, 3)) + _session_bars(date(2026, 12, 4))
         site = build_site(raw, cfg=cfg, now=datetime(2026, 12, 4, 18, tzinfo=timezone.utc))
         plan = next(item for item in site["plans"] if item["date"] == "2026-12-04")
-        self.assertEqual(plan["mode"], "news")
-        self.assertEqual(plan["orders"], [])
-        self.assertFalse(any(trade["date"] == "2026-12-04" for trade in site["backtest"]["conservative"]["trades"]))
+        self.assertNotEqual(plan["mode"], "news")
+        self.assertTrue(any("NFP" in event["title"] for event in plan["news"]))
+        self.assertTrue(plan["orders"])
+        self.assertEqual(plan["orders"][0]["role_label"], "Stratégie principale")
+        self.assertIn("tradée", plan["text"])
 
     def test_trend_does_not_fill_on_the_confirmation_bar(self):
         cfg = load_config()
@@ -383,6 +423,93 @@ def _asian_day(day):
             "v": 5000 if 1040 <= close <= 1160 else 200,
         })
     return {"date": day, "bars": bars, "open": 1100}
+
+
+class ReentryTests(unittest.TestCase):
+    def _order(self):
+        return {
+            "id": "val-1",
+            "setup": "val",
+            "label": "VAL veille",
+            "preplace": True,
+            "conditional": False,
+            "family": "rotation",
+            "dir": 1,
+            "entry": 100,
+            "sl": 80,
+            "tp": 120,
+            "level": 99,
+        }
+
+    def _cfg(self, cap):
+        cfg = load_config()
+        cfg["max_trades_per_level"] = cap
+        cfg["through_ticks"] = 0
+        cfg["stop_slippage_ticks"] = 0
+        cfg["flatten_end_of_window"] = True
+        return cfg
+
+    def _bars(self):
+        start = 1_000_000
+
+        def b(i, lo, hi, close):
+            return bar(start + i * 300, close, hi, lo, close)
+
+        bars = [
+            b(0, 99, 110, 105),
+            b(1, 119, 125, 122),
+            b(2, 70, 90, 85),
+            b(3, 121, 130, 125),
+            b(4, 99, 110, 108),
+            b(5, 119, 126, 124),
+            b(6, 121, 130, 126),
+            b(7, 99, 110, 106),
+            b(8, 119, 126, 123),
+            b(9, 121, 130, 127),
+            b(10, 99, 115, 110),
+        ]
+        return bars, (start, start + 20 * 300)
+
+    def test_three_reentries_then_stop(self):
+        bars, window = self._bars()
+        trades, _states, _open = simulate([self._order()], bars, self._cfg(3), "touch", window, [], True)
+        self.assertEqual(len(trades), 3)
+        self.assertTrue(all(trade["reason"] == "objectif" for trade in trades))
+        self.assertEqual(trades[0]["attempt"], 1)
+        self.assertEqual(trades[1]["attempt"], 2)
+        self.assertTrue(str(trades[2]["id"]).endswith("#3"))
+
+    def test_cap_one_keeps_a_single_fill(self):
+        bars, window = self._bars()
+        trades, _states, _open = simulate([self._order()], bars, self._cfg(1), "touch", window, [], True)
+        self.assertEqual(len(trades), 1)
+
+    def test_stop_does_not_reenter_until_price_comes_back(self):
+        cfg = self._cfg(3)
+        start = 1_000_000
+        bars = [
+            bar(start, 100, 110, 70, 75),
+            bar(start + 300, 75, 90, 70, 80),
+            bar(start + 600, 75, 95, 70, 90),
+        ]
+        window = (start, start + 3600)
+        trades, _states, _open = simulate([self._order()], bars, cfg, "touch", window, [], True)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["reason"], "stop")
+
+    def test_second_level_waits_until_the_first_position_is_closed(self):
+        cfg = self._cfg(3)
+        first = self._order()
+        second = dict(first)
+        second["id"] = "val-2"
+        second["entry"] = 100
+        start = 1_000_000
+        bars = [bar(start, 105, 110, 99, 108)]
+        window = (start - 10, start + 3600)
+        trades, states, open_pos = simulate([first, second], bars, cfg, "touch", window, [], False)
+        self.assertEqual(trades, [])
+        self.assertEqual(open_pos["id"], "val-1")
+        self.assertEqual(states["val-2"], "en attente")
 
 
 class IngestTests(unittest.TestCase):

@@ -22,7 +22,7 @@ Ce n'est pas un conseil en investissement. Aucun ordre n'est envoyé à un court
 
 1. **Semaine** — bougies 30 min des deux dernières semaines, histogramme de volume sur le côté, gros POC (POC volume de la semaine précédente), VAH/VAL 70 %, HVN/LVN, POC vierges.
 2. **Séance** — bougies 5 min, volume, TPO (blocs de 30 min) du jour et de la veille, VWAP, ouverture, balance initiale (première heure), POC/VAH/VAL/singles de la veille. Comparaison avec ATAS : on saisit POC/VAH/VAL, l'écart en ticks reste dans le navigateur.
-3. **Ordres** — jusqu'à 3 limites du jour en rotation : fade des singles (1 tick devant), POC au 2e contact, VAH/VAL vers le POC. Ouverture hors value area : ordre conditionnel, pas posé à l'avance (« si cassure confirmée + retest du LVN côté VWAP »), simulé seulement après la clôture qui confirme. Chaque ordre a sens, entrée, stop structurel, objectif, risque en ticks et en dollars (6E et M6E), R:R, confluence semaine. Les pastilles **E / K / P / G** disent d'où vient la règle.
+3. **Ordres** — stratégie principale : jusqu'à 3 limites du jour en rotation (fade des singles, POC au 2e contact, VAH/VAL vers le POC) et, hors value area, l'ordre conditionnel « si cassure confirmée + retest du LVN côté VWAP ». Stratégie secondaire, listée après : fade du VAH/VAL asiatique, entrées à partir de 10:00. Jusqu'à 3 trades par niveau si le prix revient après un objectif ou un stop. Chaque ordre a sens, entrée, stop, objectif, risque en ticks et en dollars (6E et M6E). Les pastilles **E / K / P / G** disent d'où vient la règle.
 4. **Backtest** — le même moteur sur tout l'historique 5 min, en **contact** et en **conservateur**, côte à côte, avec le nombre de séances et de trades. Si stop et objectif sont dans la même barre, le stop passe en premier.
 5. **Journal** — papier prospectif, à part du backtest. Voir plus bas.
 6. **Règles** — légende, calendrier, limites.
@@ -35,17 +35,17 @@ Ce n'est pas un conseil en investissement. Aucun ordre n'est envoyé à un court
 
 - **avant 10:00 Paris**, les ordres du jour sont **figés** dans `data/daily/<date>.json`. Un passage suivant ne les modifie plus ;
 - si le workflow n'a pas tourné avant l'ouverture, **aucun ordre n'est inventé après coup** ;
-- **après 17:30**, les ordres figés sont simulés sur les vraies barres (fill conservateur : traversée d'au moins 1 tick, 1 tick de glissement sur le stop, commissions 2,50 $ / côté en 6E et 0,60 $ / côté en M6E).
+- **après 17:30**, les ordres figés sont simulés sur les vraies barres (fill conservateur : traversée d'au moins 1 tick, 1 tick de glissement sur le stop, commission 1,50 $ / côté en 6E soit 3 $ l'aller-retour, et 0,60 $ / côté en M6E).
 
-Les jours de **roll**, de **fermeture** et d'**annonce à fort impact** (NFP, CPI, FOMC, BCE) sont des jours sans trade, dans le journal et dans le backtest. La séance entière est sautée, même si l'heure tombe après 17:30. Les dates viennent des calendriers BLS, Fed et BCE (voir la page Règles). Les jours déjà figés avant le 11 décembre 2026 ne sont pas réécrits.
+Les **fermetures** sont des jours sans trade. Les annonces à fort impact (NFP, CPI, FOMC, BCE) restent au calendrier et **ne sautent plus la séance**. Au **roll**, les niveaux d'Erwan de l'autre échéance ne sont pas repris ; le VAH/VAL asiatique du jour peut l'être. Les dates viennent des calendriers BLS, Fed et BCE (voir la page Règles). Une séance déjà commencée n'est pas réécrite.
 
-**10 décembre 2026** est déjà au journal : pas de trade, roll **6EZ26 → 6EH27** et **CPI US à 14:30 Paris**.
+**10 décembre 2026** est un roll **6EZ26 → 6EH27** et un CPI US à 14:30 Paris. Le gel « sans trade » posé avant l'ouverture est retiré : les ordres du jour se figent le matin, une fois le profil asiatique connu, sans reprendre le profil de 6EZ26.
 
 `data/journal.json` reprend toutes les lignes (date, type de jour, ordres, remplis ou non, ticks, dollars 6E et M6E, total du jour, cumul, motif).
 
 ## Backtest
 
-51 séances 5 min (30 septembre – 9 décembre 2026). Règles en vigueur depuis le 11 décembre 2026 : fenêtre 10:00–17:30, stop plancher **20 ticks**, jours NFP/CPI/FOMC/BCE sautés, setup tendance (retest du LVN). Le matin asiatique a été testé et n'est pas dans les ordres.
+51 séances 5 min (30 septembre – 9 décembre 2026). Règles en vigueur depuis le 10 décembre 2026 : fenêtre 10:00–17:30, stop plancher **20 ticks**, frais **3 $** l'aller-retour sur 1×6E, jours d'annonce tradés, jusqu'à **3 trades par niveau**. Stratégie principale : rotation et tendance LVN. Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. L'onglet Backtest compare 1 trade par niveau et jusqu'à 3, pour Erwan, le VAH/VAL 10h et le range asiatique 10h.
 
 Sur les mêmes barres, les anciennes règles (stop 8 ticks, fenêtre 09:00–17:30, rotation seule, sans filtre news) font 22 trades, 22,7 % de réussite, PF 0,46, −610 $ en conservateur. Le README d'avant ce changement citait 23 trades et −696 $ : c'était un instantané antérieur du fichier de barres.
 
@@ -55,7 +55,7 @@ Le poids statistique est faible. Sur des barres de 5 minutes, la mèche dépasse
 
 ## Réglages
 
-`config.json` : séance de profil (défaut 00:00–23:00 Paris), fenêtre d'ordres (10:00–17:30), traversée, glissement, commissions, stop plancher unique (`min_stop_ticks`, 20). La page Backtest recalcule la fenêtre et les fills dans le navigateur. Changer les heures de **séance** (donc les POC) se fait dans `config.json` : le workflow reconstruit les JSON. Le drapeau `asian_disqualify_early_touch` (faux par défaut) annule un niveau asiatique déjà touché entre 08:00 et le début de la fenêtre ; le setup asiatique n'est de toute façon pas dans les ordres tant que `asian_enabled` est faux.
+`config.json` : séance de profil (défaut 00:00–23:00 Paris), fenêtre d'ordres (10:00–17:30), traversée, glissement, commissions (1,50 $ / côté en 6E), stop plancher unique (`min_stop_ticks`, 20), `max_trades_per_level` (3). La page Backtest recalcule la fenêtre et les fills dans le navigateur. Changer les heures de **séance** (donc les POC) se fait dans `config.json` : le workflow reconstruit les JSON. `asian_enabled` est vrai et `asian_kind` vaut `va` : le VAH/VAL asiatique 10:00 est la stratégie secondaire. Le drapeau `asian_disqualify_early_touch` (faux par défaut) annulerait un niveau déjà touché entre 08:00 et le début de la fenêtre. `skip_news_days` est faux.
 
 ## Workflow
 

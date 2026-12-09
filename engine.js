@@ -206,6 +206,7 @@
       entry: toTick(order.entry),
       sl: toTick(order.sl),
       tp: toTick(order.tp),
+      level: order.level != null ? toTick(order.level) : toTick(order.entry),
       active_until: order.active_until || null,
       one_group: order.one_group || null,
     };
@@ -303,6 +304,7 @@
     let prevClose = null;
     let pocDone = !poc;
     let lastWin = null;
+    const cap = Math.max(1, Number(cfg.max_trades_per_level) || 1);
     for (const bar of bars) if (bar.t >= w0 && bar.t < w1) lastWin = bar;
 
     function phaseOf(stamp) {
@@ -313,12 +315,24 @@
     }
 
     function finish(position, exitTick, reason, stamp) {
-      trades.push(makeTrade({ ...position, date }, exitTick, reason, stamp, cfg));
+      const row = { ...position, date };
+      const attempt = Number(row.attempt) || 1;
+      const base = row.base_id || row.id;
+      row.base_id = base;
+      row.attempt = attempt;
+      if (attempt > 1) {
+        row.id = `${base}#${attempt}`;
+        const label = row.label || row.setup || base;
+        if (!String(label).includes("reprise")) row.label = `${label} (reprise ${attempt})`;
+      }
+      trades.push(makeTrade(row, exitTick, reason, stamp, cfg));
     }
 
     function take(order, bar) {
       if (!hitsEntry(bar, order.entry, order.dir, mode, through)) return ["none", null];
-      const position = { ...order, entry_t: bar.t, date };
+      const attempt = (Number(order.fills) || 0) + 1;
+      order.fills = attempt;
+      const position = { ...order, attempt, base_id: order.base_id || order.id, entry_t: bar.t, date };
       if (hitSl(bar, order.dir, order.sl)) {
         finish(position, stopExit(order.dir, order.sl, mode, slip), "stop", bar.t);
         order.state = "stop";
@@ -333,21 +347,69 @@
       return ["open", position];
     }
 
+    function armAgain(order, barT) {
+      if ((Number(order.fills) || 0) >= cap) return false;
+      order.need_recover = true;
+      order.rearm_after = barT;
+      order.state = order.trend ? "armé" : "actif";
+      return true;
+    }
+
+    function rearmPoc(reason, barT) {
+      if (!poc || (reason !== "stop" && reason !== "objectif")) return false;
+      if ((Number(poc.fills) || 0) >= cap) return false;
+      poc.need_reentry = true;
+      poc.rearm_after = barT;
+      pocDone = false;
+      away = false;
+      touches = 0;
+      poc.state = "en attente du retour";
+      return true;
+    }
+
+    function afterLevelClose(order, reason, barT) {
+      if ((reason === "stop" || reason === "objectif") && armAgain(order, barT)) return;
+      if (reason === "fin de fenêtre") order.state = "fin de fenêtre";
+    }
+
+    function waitingReturn(order, bar) {
+      if (bar.t <= (Number(order.rearm_after) || -1)) return true;
+      if (!order.need_recover) return false;
+      if (order.dir > 0 && bar.l > order.entry) {
+        order.need_recover = false;
+        return true;
+      }
+      if (order.dir < 0 && bar.h < order.entry) {
+        order.need_recover = false;
+        return true;
+      }
+      return true;
+    }
+
+    function sourceOf(position) {
+      const base = position.base_id || position.id;
+      if (poc && poc.id === base) return poc;
+      return pool.find((order) => order.id === base) || null;
+    }
+
     function flatten(position, bar) {
       finish(position, bar.c - position.dir * slip, "fin de fenêtre", bar.t);
     }
 
     function onPoc(bar, phase, canFill) {
       if (!poc || pocDone) return null;
+      if (phase === "news" || bar.t <= (Number(poc.rearm_after) || -1)) return null;
       const level = poc.level;
+      const trigger = poc.need_reentry ? 1 : 2;
       if (bar.l <= level && level <= bar.h) {
         if (!away) return null;
         touches += 1;
         away = false;
-        if (touches !== 2) return null;
+        if (touches < trigger) return null;
         pocDone = true;
+        poc.need_reentry = false;
         if (phase !== "active") {
-          poc.state = phase === "pre" ? "manqué avant la fenêtre" : phase === "news" ? "annulé news" : "expiré";
+          poc.state = phase === "pre" ? "manqué avant la fenêtre" : "expiré";
           return null;
         }
         if (!canFill) {
@@ -362,7 +424,17 @@
           poc.state = "côté non valide";
           return null;
         }
-        return { ...side, id: poc.id, setup: poc.setup, label: poc.label, preplace: true };
+        return {
+          ...side,
+          id: poc.id,
+          base_id: poc.id,
+          setup: poc.setup,
+          label: poc.label,
+          family: poc.family || "rotation",
+          preplace: true,
+          level,
+          fills: Number(poc.fills) || 0,
+        };
       }
       if (bar.h < level - awayNeed || bar.l > level + awayNeed) away = true;
       return null;
@@ -371,26 +443,24 @@
     for (const bar of bars) {
       const phase = phaseOf(bar.t);
       const isLast = lastWin && bar.t === lastWin.t;
-      if (phase === "news") {
-        for (const order of resting) if (order.state === "actif") order.state = "annulé news";
-        for (const order of trend) {
-          if (order.state === "armé" || order.state === "en attente de cassure") order.state = "annulé news";
-        }
-        if (poc && !pocDone) {
-          pocDone = true;
-          poc.state = "annulé news";
-        }
-      }
       if (pos) {
+        let closedReason = null;
         if (hitSl(bar, pos.dir, pos.sl)) {
           finish(pos, stopExit(pos.dir, pos.sl, mode, slip), "stop", bar.t);
-          pos = null;
+          closedReason = "stop";
         } else if (hitTp(bar, pos.dir, pos.tp)) {
           finish(pos, pos.tp, "objectif", bar.t);
-          pos = null;
+          closedReason = "objectif";
         } else if (isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
           flatten(pos, bar);
+          closedReason = "fin de fenêtre";
+        }
+        if (closedReason) {
+          const source = sourceOf(pos);
           pos = null;
+          if (source && source === poc) {
+            if (closedReason === "fin de fenêtre" || !rearmPoc(closedReason, bar.t)) poc.state = closedReason;
+          } else if (source) afterLevelClose(source, closedReason, bar.t);
         }
         onPoc(bar, phase, false);
         prevClose = bar.c;
@@ -399,11 +469,19 @@
       const pocOrder = onPoc(bar, phase, true);
       if (pocOrder && phase === "active") {
         const [kind, opened] = take(pocOrder, bar);
-        if (kind === "closed") poc.state = trades[trades.length - 1].reason;
-        else if (kind === "open") poc.state = "en position";
-        else poc.state = "2e contact sans remplissage";
-        pos = opened;
-        if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
+        poc.fills = pocOrder.fills || poc.fills;
+        if (kind === "closed") {
+          const reason = trades.length ? trades[trades.length - 1].reason : "stop";
+          if (!rearmPoc(reason, bar.t)) poc.state = reason;
+          pos = null;
+        } else if (kind === "open") {
+          poc.state = "en position";
+          pos = opened;
+        } else {
+          poc.state = "2e contact sans remplissage";
+          pos = null;
+        }
+        if (kind === "open" && pos && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
           flatten(pos, bar);
           pos = null;
           poc.state = "fin de fenêtre";
@@ -429,12 +507,16 @@
             order.state = "fenêtre matin finie";
             continue;
           }
+          if (waitingReturn(order, bar)) continue;
           if (hitsEntry(bar, order.entry, order.dir, mode, through)) {
             const [kind, opened] = take(order, bar);
             cancelGroup(order, pool);
             pos = opened;
             took = true;
-            if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
+            if (kind === "closed") {
+              afterLevelClose(order, trades.length ? trades[trades.length - 1].reason : "stop", bar.t);
+              pos = null;
+            } else if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
               flatten(pos, bar);
               pos = null;
               order.state = "fin de fenêtre";
@@ -450,6 +532,7 @@
               order.state = "fenêtre matin finie";
               continue;
             }
+            if (waitingReturn(order, bar)) continue;
             if (hitSl(bar, order.dir, order.sl)) {
               order.state = "invalidé";
               continue;
@@ -459,7 +542,10 @@
               const [kind, opened] = take(order, bar);
               cancelGroup(order, pool);
               pos = opened;
-              if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
+              if (kind === "closed") {
+                afterLevelClose(order, trades.length ? trades[trades.length - 1].reason : "stop", bar.t);
+                pos = null;
+              } else if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
                 flatten(pos, bar);
                 pos = null;
                 order.state = "fin de fenêtre";
@@ -476,26 +562,35 @@
       flatten(pos, lastWin);
       pos = null;
     }
+    function fillsLabel(order) {
+      const fills = Number(order.fills) || 0;
+      if (!fills) return null;
+      return `${fills} ${fills === 1 ? "prise" : "prises"} / ${cap}`;
+    }
+    function lastReason(base) {
+      const found = trades.filter((trade) => String(trade.id).split("#")[0] === base).pop();
+      return found ? found.reason : null;
+    }
     for (const order of resting) {
-      if (order.state === "actif") order.state = order.active_until ? "fenêtre matin finie" : (allowFlatten ? "expiré" : "en attente");
-      else if (order.state === "en position") {
-        const found = trades.filter((trade) => trade.id === order.id).pop();
-        if (found) order.state = found.reason;
+      if (order.state === "actif") {
+        const labeled = allowFlatten ? fillsLabel(order) : null;
+        if (labeled) order.state = labeled;
+        else order.state = order.active_until ? "fenêtre matin finie" : (allowFlatten ? "expiré" : "en attente");
+      } else if (order.state === "en position") {
+        order.state = lastReason(order.id) || order.state;
       }
     }
     for (const order of trend) {
-      if (order.state === "armé") order.state = allowFlatten ? "pas de retest" : "en attente";
-      else if (order.state === "en attente de cassure" && allowFlatten) order.state = "pas de cassure";
-      else if (order.state === "en position") {
-        const found = trades.filter((trade) => trade.id === order.id).pop();
-        if (found) order.state = found.reason;
-      }
+      if (order.state === "armé") {
+        const labeled = allowFlatten ? fillsLabel(order) : null;
+        order.state = labeled || (allowFlatten ? "pas de retest" : "en attente");
+      } else if (order.state === "en attente de cassure" && allowFlatten) order.state = "pas de cassure";
+      else if (order.state === "en position") order.state = lastReason(order.id) || order.state;
     }
-    if (poc && poc.state === "en attente du 2e contact" && allowFlatten) poc.state = "pas de 2e contact";
-    if (poc && poc.state === "en position") {
-      const found = trades.filter((trade) => trade.id === poc.id).pop();
-      if (found) poc.state = found.reason;
+    if (poc && (poc.state === "en attente du 2e contact" || poc.state === "en attente du retour") && allowFlatten) {
+      poc.state = fillsLabel(poc) || "pas de 2e contact";
     }
+    if (poc && poc.state === "en position") poc.state = lastReason(poc.id) || poc.state;
     const states = {};
     for (const order of resting) states[order.id] = order.state;
     for (const order of trend) states[order.id] = order.state;

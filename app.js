@@ -243,6 +243,30 @@
     }
   }
 
+  function roleLabel(order) {
+    if (order.role_label) return order.role_label;
+    if (order.family === "asie" || String(order.setup || "").startsWith("asian_")) return "Stratégie secondaire";
+    return "Stratégie principale";
+  }
+  function orderStack(current) {
+    const list = [];
+    if (current.trend_rule) list.push(current.trend_rule);
+    list.push(...(current.orders || []));
+    const rank = (order) => (roleLabel(order) === "Stratégie secondaire" ? 1 : 0);
+    list.sort((a, b) => rank(a) - rank(b));
+    if (!list.length) return `<div class="empty-box"><b>Aucun ordre pré-placé</b>${esc(current.text || "")}</div>`;
+    let html = "";
+    let last = "";
+    list.forEach((order) => {
+      const role = roleLabel(order);
+      if (role !== last) {
+        html += `<h3 style="margin:14px 0 8px">${esc(role)}</h3>`;
+        last = role;
+      }
+      html += orderCard(order);
+    });
+    return html;
+  }
   function orderCard(order) {
     const dir = order.direction === "ACHAT" ? "long" : order.direction === "VENTE" ? "short" : "wait";
     const sim = order.sim || {};
@@ -381,9 +405,8 @@
         </div>
         <div class="banner ${esc(current.mode)}"><b>${esc((current.mode || "").toUpperCase())}</b><div>${esc(current.text || "")}</div></div>
         ${(current.news || []).length ? `<div class="note">Calendrier : ${current.news.map((event) => esc(event.title) + (event.time ? " " + esc(event.time) : "")).join(" · ")}</div>` : ""}
-        <div class="note">Maximum 3 niveaux d'Erwan. La tendance n'est pas posée à l'avance : si cassure confirmée + retest du LVN côté VWAP, rempli seulement après la clôture qui confirme. Les jours NFP, CPI, FOMC et BCE sont sans trade. [E] [P]</div>
-        ${current.trend_rule ? orderCard(current.trend_rule) : ""}
-        ${(current.orders || []).length ? (current.orders || []).map(orderCard).join("") : (current.trend_rule ? "" : `<div class="empty-box"><b>Aucun ordre pré-placé</b>${esc(current.text || "")}</div>`)}
+        <div class="note">Stratégie principale : rotation et tendance d'Erwan, stop plancher ${esc(SITE.config.min_stop_ticks)} ticks, fenêtre ${esc(SITE.config.trading_window.start)}–${esc(SITE.config.trading_window.end)}. Stratégie secondaire : fade du VAH/VAL asiatique, entrées dès 10:00. Jusqu'à ${esc(SITE.config.max_trades_per_level || 1)} trades par niveau après un objectif ou un stop, jamais deux positions ouvertes. Jours d'annonce tradés. Frais ${nf(2 * Number(SITE.config.commission_6e), 0)} $ l'aller-retour sur 1×6E. [E] [P]</div>
+        ${orderStack(current)}
         ${ideas.length ? `<h3 style="margin-top:16px">Pistes non posées</h3>${ideas.map(orderCard).join("")}` : ""}
       </article>`;
     $("#plan-date").addEventListener("change", (event) => { planDate = event.target.value; renderOrders(); });
@@ -425,7 +448,7 @@
     const days = data.days || {};
     const touch = data.touch || {};
     const cons = data.conservative || {};
-    const weight = `Poids statistique : ${days.sessions || 0} séances, dont ${days.rotation || 0} en rotation, ${days.desequilibre || 0} déséquilibrées, ${days.indefini || 0} hors value area, ${days.news || 0} journées d'annonce sautées, ${days.with_orders || 0} avec au moins un ordre. ${touch.n || 0} trades au contact, ${cons.n || 0} en conservateur. Sous une centaine de trades, ces chiffres bougent encore beaucoup.`;
+    const weight = `Poids statistique : ${days.sessions || 0} séances, dont ${days.rotation || 0} en rotation, ${days.desequilibre || 0} déséquilibrées, ${days.indefini || 0} hors value area, ${days.news || 0} journées d'annonce au calendrier (non sautées), ${days.with_orders || 0} avec au moins un ordre. ${touch.n || 0} trades au contact, ${cons.n || 0} en conservateur. Sous une centaine de trades, ces chiffres bougent encore beaucoup.`;
     const setups = {};
     (touch.by_setup || []).forEach((row) => { setups[row.setup] = { touch: row }; });
     (cons.by_setup || []).forEach((row) => { setups[row.setup] = Object.assign(setups[row.setup] || {}, { cons: row }); });
@@ -448,13 +471,22 @@
       <td class="${cls(trade.net_usd_m6e)}">${usd(trade.net_usd_m6e)}</td>
       <td class="${cls(trade.net_r)}">${nf(trade.net_r, 2)}</td></tr>`).join("");
     const cfg = (LIVE && LIVE.config) || SITE.config;
+    const reentry = data.reentry || {};
+    const cmpRows = (reentry.books || []).map((book) => {
+      const row = (title, stats) => `<tr><td>${esc(book.label)}<br><small class="mut">${esc(book.role || "")}</small></td><td>${esc(title)}</td><td>${stats.n ?? "—"}</td><td>${stats.trades_per_day == null ? "—" : nf(stats.trades_per_day, 2)}</td><td>${stats.win_rate == null ? "—" : nf(stats.win_rate, 1) + " %"}</td><td>${stats.profit_factor == null ? "—" : nf(stats.profit_factor, 2)}</td><td class="${cls(stats.net_usd_6e)}">${usd(stats.net_usd_6e)}</td><td class="${cls(stats.net_usd_m6e)}">${usd(stats.net_usd_m6e)}</td><td class="dn">${usd(stats.max_dd_usd_6e)}</td><td class="dn">${usd(stats.max_dd_usd_m6e)}</td></tr>`;
+      return row("1 / niveau", book.one || {}) + row(`jusqu'à ${reentry.paper_limit || cfg.max_trades_per_level || 3}`, book.multi || {});
+    }).join("");
     $("#tab-backtest").innerHTML = `
-      <article class="panel"><div class="ph"><h2>BACKTEST HISTORIQUE</h2><span class="hint">séparé du journal papier · 1 contrat · fill sur barres 5 min</span></div>
+      <article class="panel"><div class="ph"><h2>1 NIVEAU CONTRE REPRISES</h2><span class="hint">conservateur · ${nf(reentry.commission_round_trip_6e || (2 * Number(cfg.commission_6e)), 0)} $ l'aller-retour · news incluses</span></div>
+        <div class="note">${esc(reentry.note || "Le journal papier utilise la colonne des reprises.")} Le papier pose la stratégie principale d'Erwan, puis le VAH/VAL asiatique 10h, avec la limite de reprises.</div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Livre</th><th>Limite</th><th>Trades</th><th>/ jour</th><th>Réussite</th><th>PF</th><th>PnL 6E</th><th>PnL M6E</th><th>DD 6E</th><th>DD M6E</th></tr></thead><tbody>${cmpRows || `<tr><td colspan="10">Pas encore de comparaison.</td></tr>`}</tbody></table></div>
+      </article>
+      <article class="panel"><div class="ph"><h2>BACKTEST HISTORIQUE</h2><span class="hint">journal papier (principale + secondaire) · 1 contrat · fill sur barres 5 min</span></div>
         <div class="banner indefini"><b>ÉCHANTILLON</b><div>${esc(data.warning || "Paramètres choisis sur cet échantillon. Ce n'est pas une validation hors échantillon.")}</div></div>
         <div class="banner indefini"><b>POIDS</b><div>${esc(weight)}</div></div>
         <div class="scroll" style="margin-top:8px"><table class="tbl"><thead><tr><th></th><th>Trades</th><th>Réussite</th><th>PF</th><th>PnL 6E</th></tr></thead><tbody>
           <tr><td>Anciennes règles<br><small class="mut">${esc((data.baseline || {}).rules || "")}</small></td><td>${base.n == null ? "—" : base.n}</td><td>${cmpCell(base, "win_rate")}</td><td>${cmpCell(base, "profit_factor")}</td><td class="${cls(base.net_usd_6e)}">${cmpCell(base, "net_usd_6e")}</td></tr>
-          <tr><td>Nouvelles règles<br><small class="mut">Stop ${esc(cfg.min_stop_ticks)} t · ${esc(cfg.trading_window.start)}–${esc(cfg.trading_window.end)} · news journée entière · tendance LVN${cfg.asian_enabled ? " · asie retenue" : ""}</small></td><td>${cons.n || 0}</td><td>${cons.win_rate == null ? "—" : nf(cons.win_rate, 1) + " %"}</td><td>${cons.profit_factor == null ? "—" : nf(cons.profit_factor, 2)}</td><td class="${cls(cons.net_usd_6e)}">${usd(cons.net_usd_6e)}</td></tr>
+          <tr><td>Journal papier<br><small class="mut">Stop ${esc(cfg.min_stop_ticks)} t · ${esc(cfg.trading_window.start)}–${esc(cfg.trading_window.end)} · frais ${nf(2 * Number(cfg.commission_6e), 0)} $ AR · jusqu'à ${esc(cfg.max_trades_per_level || 1)} / niveau · news tradées · Erwan + VAH/VAL 10h</small></td><td>${cons.n || 0}</td><td>${cons.win_rate == null ? "—" : nf(cons.win_rate, 1) + " %"}</td><td>${cons.profit_factor == null ? "—" : nf(cons.profit_factor, 2)}</td><td class="${cls(cons.net_usd_6e)}">${usd(cons.net_usd_6e)}</td></tr>
         </tbody></table></div>
         <div class="pair" style="margin-top:12px">
           ${statCard("CONTACT", touch, days)}
@@ -467,7 +499,7 @@
       </article>
       <article class="panel">
         <div class="ph"><h2>MATIN ASIATIQUE</h2><span class="hint">variantes testées sur le même échantillon · fill conservateur</span></div>
-        <div class="banner ${asian.retained ? "rotation" : "indefini"}"><b>${asian.retained ? "RETENU" : "TESTÉ, NON RETENU"}</b><div>${esc(asian.decision || "Les variantes ci-dessous ne sont pas dans les ordres du jour.")}</div></div>
+        <div class="banner ${asian.retained ? "rotation" : "indefini"}"><b>${(asian.variants || []).some((row) => row.status === "stratégie secondaire") ? "SECONDAIRE" : asian.retained ? "RETENU" : "TESTÉ, NON RETENU"}</b><div>${esc(asian.decision || "Les variantes ci-dessous ne sont pas dans les ordres du jour.")}</div></div>
         <div class="note">${esc(asian.definition || "")} ${esc(asian.anchor || "")} Le drapeau <span class="mono">${esc(asian.early_touch_flag || "asian_disqualify_early_touch")}</span> est ${asian.early_touch_default ? "vrai" : "faux"} : un toucher entre 08:00 et le début de la fenêtre ${asian.early_touch_default ? "annule" : "n'annule pas"} le niveau. Jours sans séance asiatique utilisable : ${esc((asian.skipped_days || []).join(", ") || "aucun")}.</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Variante</th><th>Trades</th><th>Réussite</th><th>PF</th><th>PnL 6E</th><th>TP dans la barre d'entrée</th><th></th></tr></thead><tbody>${asianRows || `<tr><td colspan="7">Pas de variante.</td></tr>`}</tbody></table></div>
       </article>
@@ -571,7 +603,7 @@
           <div class="kpi"><span>Cumul M6E</span><b class="${cls(cum.usd_m6e)}">${usd(cum.usd_m6e)}</b></div>
           <div class="kpi"><span>Jours au journal</span><b>${(book.days || []).length}</b></div>
         </div>
-        <div class="note">${esc(book.note || "")} ${esc((book.rules_change || {}).note || "")} Les jours de roll, de fermeture et d'annonce du calendrier sont des jours sans trade. Le 10 décembre 2026 : CPI US 14:30 Paris et roll 6EZ26 → 6EH27. Changement de règles : ${esc((book.rules_change || {}).date || "2026-12-11")}.</div>
+        <div class="note">${esc(book.note || "")} ${esc((book.rules_change || {}).note || "")} Les marchés fermés restent sans trade. Les annonces sont affichées et la séance est tradée. Au roll, le profil de l'autre échéance n'est pas repris. Changement de règles : ${esc((book.rules_change || {}).date || "2026-12-10")}.</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>Remplis</th><th>Ticks</th><th>6E</th><th>M6E</th><th>Cumul 6E</th><th>Phase</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>`;
   }
@@ -589,15 +621,18 @@
           <div class="rule"><b>E</b><span>Ouverture hors value area : pas d'ordre à l'avance. Conditionnel — si cassure confirmée + retest du LVN de la veille, dans le sens de la cassure, seulement côté VWAP. Le remplissage attend la barre d'après la clôture qui confirme.</span></div>
           <div class="rule"><b>E</b><span>Stop 1 tick derrière le HVN derrière le niveau. Objectif 2 ticks avant le prochain HVN, POC ou bord de VA.</span></div>
           <div class="rule"><b>P</b><span>Plancher unique ${cfg.min_stop_ticks} ticks et plafond ${cfg.max_stop_ticks}. Fenêtre ${cfg.trading_window.start}–${cfg.trading_window.end}, pas d'entrée avant ${cfg.trading_window.start}.</span></div>
-          <div class="rule"><b>P</b><span>NFP, CPI, FOMC et BCE : journée entière sans trade, backtest et journal. ${esc((SITE.calendar_note || "").slice(0, 280))}</span></div>
+          <div class="rule"><b>P</b><span>NFP, CPI, FOMC et BCE restent au calendrier. La séance est tradée, l'annonce est seulement marquée. ${esc((SITE.calendar_note || "").slice(0, 280))}</span></div>
+          <div class="rule"><b>P</b><span>Jusqu'à ${cfg.max_trades_per_level || 1} trades par niveau et par jour, après un objectif ou un stop, si le prix revient. Jamais deux positions ouvertes en même temps.</span></div>
+          <div class="rule"><b>P</b><span>Stratégie principale : règles d'Erwan. Stratégie secondaire : VAH/VAL asiatique, entrées ${((cfg.asian_entry || {}).start) || "10:00"}–${((cfg.asian_entry || {}).end) || "12:00"}.</span></div>
+          <div class="rule"><b>P</b><span>Commission ${nf(Number(cfg.commission_6e), 2)} $ par côté en 6E, soit ${nf(2 * Number(cfg.commission_6e), 2)} $ l'aller-retour pour 1 contrat. M6E : ${nf(Number(cfg.commission_m6e), 2)} $ par côté.</span></div>
           <div class="rule"><b>P</b><span>R:R minimum ${cfg.min_rr}, singles d'au moins ${cfg.min_single_rows} lignes. Erwan ne donne pas ces seuils.</span></div>
           <div class="rule"><b>K</b><span>Le gros POC est celui de la semaine. Confluence si un niveau tombe à ± ${cfg.confluence_ticks} ticks d'un niveau hebdo.</span></div>
-          <div class="rule"><b>P</b><span>Journal papier : gel avant ${cfg.trading_window.start}, résultat conservateur après ${cfg.trading_window.end}. Jours news et roll : sans trade.</span></div>
+          <div class="rule"><b>P</b><span>Journal papier : gel avant ${cfg.trading_window.start}, résultat conservateur après ${cfg.trading_window.end}. Marché fermé : sans trade. Roll : pas de niveaux de l'autre échéance.</span></div>
           <div class="rule"><b>G</b><span>Séance Globex ${cfg.profile_session.start}–${cfg.profile_session.end} Paris. Du 14 au 28 mars 2027 le vrai Globex CME est plutôt 23:00–22:00.</span></div>
         </div>
       </article>
       <article class="panel">
-        <div class="ph"><h2>CALENDRIER</h2><span class="hint">journée entière sans trade si l'annonce est à fort impact</span></div>
+        <div class="ph"><h2>CALENDRIER</h2><span class="hint">annonces marquées, séance tradée · fermeture = sans trade</span></div>
         <div class="note">${esc(SITE.calendar_note || "")}</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Événement</th><th>Heure</th><th>Tag</th></tr></thead><tbody>
           ${(SITE.calendar || []).filter((event) => event.date >= "2026-10-01" && event.date <= "2027-03-31").map((event) => `<tr><td>${esc(event.date)}</td><td>${esc(event.title)}</td><td>${esc(event.time || event.early_close || "—")}</td><td><span class="tag ${esc(event.tag || "G")}">${esc(event.tag || "G")}</span></td></tr>`).join("")}
@@ -605,7 +640,7 @@
       </article>
       <article class="panel">
         <div class="ph"><h2>LIMITES</h2></div>
-        <div class="note">Yahoo <span class="mono">6E=F</span> est le continu, avec le volume boursier, pas le volume filtré tick à tick d'ATAS. Les profils et les singles sont reconstruits depuis des barres 5 min (tout le range de la bougie est réputé échangé). Un écart de quelques ticks avec ATAS est normal : la page Séance le mesure. Au roll, les niveaux de la veille ne sont pas réutilisés. Pas de carnet, pas de tape, pas d'absorption. La sortie en fin de fenêtre si le stop et l'objectif ne sont pas touchés est un ajout [P]. Un seul trade à la fois [K].</div>
+        <div class="note">Yahoo <span class="mono">6E=F</span> est le continu, avec le volume boursier, pas le volume filtré tick à tick d'ATAS. Les profils et les singles sont reconstruits depuis des barres 5 min (tout le range de la bougie est réputé échangé). Un écart de quelques ticks avec ATAS est normal : la page Séance le mesure. Au roll, le profil de l'autre échéance n'est pas repris ; celui du jour de roll sert de veille au lendemain. Pas de carnet, pas de tape, pas d'absorption. La sortie en fin de fenêtre si le stop et l'objectif ne sont pas touchés est un ajout [P]. Une seule position ouverte à la fois, jusqu'à ${cfg.max_trades_per_level || 1} reprises par niveau [K] [P].</div>
       </article>`;
   }
 
