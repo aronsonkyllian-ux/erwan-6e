@@ -1,0 +1,302 @@
+"""Tests du moteur 6E : profils, fills, rolls, heure de Paris."""
+
+import sys
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from engine.core import (  # noqa: E402
+    build_orders,
+    build_profile,
+    build_rolls,
+    build_site,
+    cme_hours_paris,
+    cme_trade_date,
+    classify_mode,
+    contract_on,
+    hits_entry,
+    ingest,
+    last_trade_date,
+    load_config,
+    money_6e,
+    money_m6e,
+    paris_session_date,
+    roll_date_for,
+    simulate,
+    to_tick,
+)
+
+PARIS = ZoneInfo("Europe/Paris")
+TICK = 0.00005
+
+
+def epoch(y, m, d, hh, mm):
+    return int(datetime(y, m, d, hh, mm, tzinfo=PARIS).timestamp())
+
+
+def bar(stamp, o, h, l, c, v=100):
+    return {"t": stamp, "o": o, "h": h, "l": l, "c": c, "v": v}
+
+
+class MoneyTests(unittest.TestCase):
+    def test_tick_roundtrip(self):
+        self.assertEqual(to_tick(1.08775, TICK), 21755)
+        self.assertEqual(to_tick(1.10000, TICK), 22000)
+
+    def test_money_6e_includes_both_sides(self):
+        self.assertEqual(money_6e(10, 2.5), 57.5)
+        self.assertEqual(money_6e(-10, 2.5), -67.5)
+        self.assertEqual(money_6e(-11, 2.5), -73.75)
+
+    def test_money_m6e(self):
+        self.assertEqual(money_m6e(10, 0.6), 5.05)
+        self.assertEqual(money_m6e(-10, 0.6), -7.45)
+
+
+class CalendarTests(unittest.TestCase):
+    def test_confirmed_rolls_match_the_guide(self):
+        self.assertEqual(last_trade_date(2026, 12), date(2026, 12, 14))
+        self.assertEqual(roll_date_for(2026, 12), date(2026, 12, 10))
+        self.assertEqual(last_trade_date(2027, 3), date(2027, 3, 15))
+        self.assertEqual(roll_date_for(2027, 3), date(2027, 3, 11))
+        rolls = build_rolls()
+        dec = next(item for item in rolls if item["date"] == date(2026, 12, 10))
+        self.assertEqual(dec["from"], "6EZ26")
+        self.assertEqual(dec["to"], "6EH27")
+        self.assertTrue(dec["confirmed"])
+        self.assertEqual(contract_on(date(2026, 12, 9), rolls), "6EZ26")
+        self.assertEqual(contract_on(date(2026, 12, 10), rolls), "6EH27")
+        self.assertEqual(contract_on(date(2026, 12, 11), rolls), "6EH27")
+
+    def test_paris_session_and_dst(self):
+        cfg = load_config()
+        self.assertEqual(paris_session_date(epoch(2026, 12, 4, 10, 0), cfg), date(2026, 12, 4))
+        self.assertIsNone(paris_session_date(epoch(2026, 12, 4, 23, 30), cfg))
+        self.assertIsNone(paris_session_date(epoch(2026, 12, 6, 12, 0), cfg))
+        self.assertEqual(cme_hours_paris(date(2026, 12, 9)), ("00:00", "23:00"))
+        self.assertEqual(cme_hours_paris(date(2027, 3, 16)), ("23:00", "22:00"))
+        # 16 mars 2027 00:30 Paris = encore la séance CME du 16, pas celle du 15.
+        stamp = epoch(2027, 3, 16, 0, 30)
+        self.assertEqual(cme_trade_date(stamp), date(2027, 3, 16))
+        self.assertEqual(paris_session_date(stamp, cfg), date(2027, 3, 16))
+
+
+class ProfileTests(unittest.TestCase):
+    def test_poc_is_the_heaviest_bin_and_va_holds_it(self):
+        bars = []
+        stamp = epoch(2026, 12, 7, 9, 0)
+        for i in range(30):
+            # Volume concentré autour de 1000, mèches jusqu'à 900 et 1100.
+            bars.append(bar(stamp + i * 300, 1000, 1100, 900, 1000, v=10 + (50 if 980 <= 1000 else 1)))
+        bars.append(bar(stamp + 9000, 1000, 1004, 996, 1000, v=5000))
+        profile = build_profile(bars, 4, 0.70)
+        self.assertIsNotNone(profile)
+        self.assertGreaterEqual(profile["vah"], profile["poc"])
+        self.assertLessEqual(profile["val"], profile["poc"])
+        self.assertTrue(profile["hvn_zones"])
+
+
+class FillTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = load_config()
+        self.cfg["through_ticks"] = 1
+        self.cfg["stop_slippage_ticks"] = 1
+        self.cfg["commission_6e"] = 2.5
+        self.cfg["commission_m6e"] = 0.6
+        self.cfg["flatten_end_of_window"] = True
+        self.order = {
+            "id": "val-1",
+            "setup": "val",
+            "label": "VAL veille",
+            "preplace": True,
+            "conditional": False,
+            "dir": 1,
+            "entry": 100,
+            "sl": 90,
+            "tp": 120,
+            "level": 99,
+        }
+        self.window = (1_000_000, 1_000_000 + 4 * 3600)
+
+    def test_touch_fills_on_the_price_conservative_needs_one_tick_through(self):
+        self.assertTrue(hits_entry(bar(0, 110, 110, 100, 105), 100, 1, "touch", 1))
+        self.assertFalse(hits_entry(bar(0, 110, 110, 100, 105), 100, 1, "conservative", 1))
+        self.assertTrue(hits_entry(bar(0, 110, 110, 99, 105), 100, 1, "conservative", 1))
+
+    def test_same_bar_stop_beats_target_and_slippage_worsens_it(self):
+        start = self.window[0]
+        bars = [bar(start + 60, 110, 130, 80, 110)]
+        touch, _states, _open = simulate([self.order], bars, self.cfg, "touch", self.window, [], True)
+        cons, _states, _open = simulate([self.order], bars, self.cfg, "conservative", self.window, [], True)
+        self.assertEqual(len(touch), 1)
+        self.assertEqual(touch[0]["reason"], "stop")
+        self.assertEqual(touch[0]["exit"], 90)
+        self.assertEqual(touch[0]["net_usd_6e"], -67.5)
+        self.assertEqual(len(cons), 1)
+        self.assertEqual(cons[0]["reason"], "stop")
+        self.assertEqual(cons[0]["exit"], 89)
+        self.assertEqual(cons[0]["net_usd_6e"], -73.75)
+        self.assertLess(cons[0]["net_usd_6e"], touch[0]["net_usd_6e"])
+
+    def test_conservative_skips_a_mere_touch_and_takes_a_through(self):
+        start = self.window[0]
+        mere = [bar(start + 60, 110, 125, 100, 124)]
+        touch, _, _ = simulate([self.order], mere, self.cfg, "touch", self.window, [], True)
+        cons, _, _ = simulate([self.order], mere, self.cfg, "conservative", self.window, [], True)
+        self.assertEqual(touch[0]["reason"], "objectif")
+        self.assertEqual(touch[0]["net_usd_6e"], money_6e(20, 2.5))
+        self.assertEqual(cons, [])
+        through = [bar(start + 60, 110, 125, 99, 124)]
+        cons, _, _ = simulate([self.order], through, self.cfg, "conservative", self.window, [], True)
+        self.assertEqual(cons[0]["reason"], "objectif")
+        self.assertEqual(cons[0]["exit"], 120)
+
+    def test_level_broken_before_the_window_cancels_the_order(self):
+        start = self.window[0]
+        bars = [bar(start - 600, 110, 112, 80, 100), bar(start + 60, 95, 130, 94, 120)]
+        _trades, states, _open = simulate([self.order], bars, self.cfg, "touch", self.window, [], True)
+        self.assertEqual(states["val-1"], "invalidé avant la fenêtre")
+
+    def test_news_blackout_cancels_unfilled(self):
+        start = self.window[0]
+        bars = [bar(start + 60, 110, 112, 105, 111)]
+        blackout = [(start, start + 600, "CPI")]
+        _trades, states, _ = simulate([self.order], bars, self.cfg, "touch", self.window, blackout, True)
+        self.assertEqual(states["val-1"], "annulé news")
+        self.assertEqual(_trades, [])
+
+
+class RulesTests(unittest.TestCase):
+    def test_day_type(self):
+        prev = {"high": 200, "low": 100, "tpo": {"vah": 180, "val": 120, "poc": 150}, "profile": {}}
+        self.assertEqual(classify_mode(150, prev)[0], "rotation")
+        self.assertEqual(classify_mode(210, prev)[0], "desequilibre")
+        self.assertEqual(classify_mode(90, prev)[0], "desequilibre")
+        self.assertEqual(classify_mode(190, prev)[0], "indefini")
+        self.assertEqual(classify_mode(150, None)[0], "sans_veille")
+
+    def test_roll_blocks_the_day_and_the_next_does_not_reuse_the_old_profile(self):
+        cfg = load_config()
+        cfg["profile_session"] = {"start": "08:00", "end": "12:00"}
+        cfg["trading_window"] = {"start": "09:00", "end": "11:00"}
+        cfg["profile_bin_ticks"] = 10
+        cfg["tpo_row_ticks"] = 10
+        cfg["min_single_rows"] = 2
+        cfg["max_single_rows"] = 8
+        cfg["min_stop_ticks"] = 4
+        cfg["max_stop_ticks"] = 80
+        cfg["min_rr"] = 0.4
+        cfg["min_va_ticks"] = 10
+        cfg["tp_ticks_before"] = 1
+        cfg["entry_ticks_ahead"] = 1
+        raw = _two_days_around_value()
+        # 7 déc. rotation, 8 déc. idem, 10 déc. roll, 11 déc. sans veille.
+        extra = _session_bars(date(2026, 12, 10)) + _session_bars(date(2026, 12, 11))
+        site = build_site(raw + extra, cfg=cfg, now=datetime(2026, 12, 12, 18, tzinfo=timezone.utc))
+        by_date = {plan["date"]: plan for plan in site["plans"]}
+        self.assertEqual(by_date["2026-12-10"]["mode"], "roll")
+        self.assertEqual(by_date["2026-12-10"]["orders"], [])
+        self.assertEqual(by_date["2026-12-11"]["mode"], "sans_veille")
+        self.assertEqual(by_date["2026-12-11"]["orders"], [])
+        self.assertTrue(all(trade["date"] not in ("2026-12-10", "2026-12-11") for trade in site["backtest"]["touch"]["trades"]))
+        self.assertGreaterEqual(site["backtest"]["days"]["roll"], 1)
+        self.assertGreaterEqual(site["backtest"]["days"]["sans_veille"], 1)
+
+    def test_unbalanced_day_has_no_preplaced_order(self):
+        cfg = _tight_cfg()
+        # Veille calme, lendemain ouvre bien au-dessus du range.
+        raw = _session_bars(date(2026, 12, 7))
+        raw += _flat_open_far(date(2026, 12, 8), open_tick=23000)
+        site = build_site(raw, cfg=cfg, now=datetime(2026, 12, 8, 20, tzinfo=timezone.utc))
+        plan = site["plans"][-1]
+        self.assertEqual(plan["mode"], "desequilibre")
+        self.assertTrue(all(not order["preplace"] for order in plan["ideas"]))
+        self.assertEqual(plan["orders"], [])
+        self.assertFalse(any(trade["date"] == "2026-12-08" for trade in site["backtest"]["touch"]["trades"]))
+
+    def test_rotation_places_at_most_three_orders(self):
+        cfg = _tight_cfg()
+        raw = _session_bars(date(2026, 12, 7)) + _session_bars(date(2026, 12, 8), shift=0)
+        site = build_site(raw, cfg=cfg, now=datetime(2026, 12, 8, 20, tzinfo=timezone.utc))
+        plan = next(item for item in site["plans"] if item["date"] == "2026-12-08")
+        self.assertEqual(plan["mode"], "rotation")
+        self.assertLessEqual(len(plan["orders"]), 3)
+        self.assertGreaterEqual(len(plan["orders"]), 1)
+        self.assertTrue(all(order["preplace"] for order in plan["orders"]))
+        self.assertIn("backtest", site)
+        self.assertIn("touch", site["backtest"])
+        self.assertIn("conservative", site["backtest"])
+
+
+def _tight_cfg():
+    cfg = load_config()
+    cfg["profile_session"] = {"start": "08:00", "end": "12:00"}
+    cfg["trading_window"] = {"start": "09:00", "end": "11:30"}
+    cfg["profile_bin_ticks"] = 10
+    cfg["tpo_row_ticks"] = 10
+    cfg["min_single_rows"] = 2
+    cfg["max_single_rows"] = 8
+    cfg["min_stop_ticks"] = 4
+    cfg["max_stop_ticks"] = 100
+    cfg["min_rr"] = 0.3
+    cfg["min_va_ticks"] = 10
+    cfg["tp_ticks_before"] = 1
+    cfg["entry_ticks_ahead"] = 1
+    cfg["confluence_ticks"] = 20
+    return cfg
+
+
+def _session_bars(day, shift=0):
+    """Séance 08:00–11:00, value autour de 22000+shift, mèche haute isolée (single)."""
+    bars = []
+    start = datetime(day.year, day.month, day.day, 8, 0, tzinfo=PARIS)
+    base = 22000 + shift
+    for i in range(36):
+        stamp = int((start + timedelta(minutes=5 * i)).timestamp())
+        # Une seule demi-heure part en spike : 09:00–09:30 (barres 12 à 17).
+        if 12 <= i <= 17:
+            low, high = base + 80, base + 110
+        else:
+            low, high = base - 30, base + 30
+        bars.append({
+            "t": stamp,
+            "o": (low + high) / 2 * TICK,
+            "h": high * TICK,
+            "l": low * TICK,
+            "c": (low + high) / 2 * TICK,
+            "v": 800 if 12 <= i <= 17 else 2000,
+        })
+    return bars
+
+
+def _flat_open_far(day, open_tick):
+    bars = []
+    start = datetime(day.year, day.month, day.day, 8, 0, tzinfo=PARIS)
+    for i in range(24):
+        stamp = int((start + timedelta(minutes=5 * i)).timestamp())
+        px = open_tick * TICK
+        bars.append({"t": stamp, "o": px, "h": px + 10 * TICK, "l": px - 10 * TICK, "c": px, "v": 500})
+    return bars
+
+
+def _two_days_around_value():
+    return _session_bars(date(2026, 12, 7)) + _session_bars(date(2026, 12, 8))
+
+
+class IngestTests(unittest.TestCase):
+    def test_dedup_and_bad_bar(self):
+        raw = [
+            {"t": 10, "o": 1.1, "h": 1.2, "l": 1.0, "c": 1.15, "v": 5},
+            {"t": 10, "o": 1.1, "h": 1.2, "l": 1.0, "c": 1.16, "v": 9},
+            {"t": 11, "o": 1.1, "h": 2.0, "l": 1.0, "c": 1.1, "v": 1},
+        ]
+        bars = ingest(raw, TICK)
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0]["v"], 9)
+
+
+if __name__ == "__main__":
+    unittest.main()

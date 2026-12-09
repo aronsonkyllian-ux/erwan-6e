@@ -1,0 +1,1869 @@
+"""Calcul des profils 6E, des ordres d'Erwan et du backtest.
+
+Les prix internes sont des ticks 6E (1 tick = 0,00005). Les règles marquées
+[E] viennent d'Erwan Signe, [K] de Kyllian, [P] sont des ajouts explicites,
+[G] des pratiques de marché (guide 6E).
+"""
+
+from __future__ import annotations
+
+import calendar
+import copy
+import json
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+
+DEFAULTS = {
+    "timezone": "Europe/Paris",
+    "profile_session": {"start": "00:00", "end": "23:00"},
+    "trading_window": {"start": "09:00", "end": "17:30"},
+    "align_cme": False,
+    "tpo_minutes": 30,
+    "ib_minutes": 60,
+    "value_area": 0.70,
+    "tick_6e": 0.00005,
+    "tick_value_6e": 6.25,
+    "tick_m6e": 0.0001,
+    "tick_value_m6e": 1.25,
+    "profile_bin_ticks": 4,
+    "tpo_row_ticks": 4,
+    "min_single_rows": 2,
+    "max_single_rows": 12,
+    "ignore_tail_singles": False,
+    "entry_ticks_ahead": 1,
+    "tp_ticks_before": 2,
+    "min_stop_ticks": 8,
+    "max_stop_ticks": 100,
+    "max_target_ticks": 120,
+    "min_rr": 1.0,
+    "min_va_ticks": 12,
+    "max_orders": 3,
+    "confluence_ticks": 10,
+    "poc_away_ticks": 6,
+    "breakout_ticks": 4,
+    "through_ticks": 1,
+    "stop_slippage_ticks": 1,
+    "commission_6e": 2.5,
+    "commission_m6e": 0.6,
+    "news_before_min": 15,
+    "news_after_min": 30,
+    "flatten_end_of_window": True,
+    "naked_max": 12,
+    "naked_max_distance_ticks": 1500,
+    "paper_start": "2026-12-10",
+}
+
+MONTH_CODE = {3: "H", 6: "M", 9: "U", 12: "Z"}
+TPO_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+# Annonces du guide. blackout = filtre [P] (pas d'ordre laissé autour de l'heure).
+NEWS = [
+    {"date": "2026-12-10", "time": "14:30", "title": "CPI US (novembre)", "blackout": True, "tag": "P", "kind": "news"},
+    {"date": "2026-12-14", "time": "16:16", "title": "Dernier jour de cotation 6EZ26", "blackout": False, "tag": "G", "kind": "news"},
+    {"date": "2026-12-17", "time": "14:15", "end": "14:45", "title": "BCE — décision et conférence", "blackout": True, "tag": "P", "kind": "news"},
+    {"date": "2026-12-24", "time": "19:45", "title": "Clôture anticipée FX", "early_close": "19:45", "blackout": False, "tag": "G", "kind": "news"},
+    {"date": "2026-12-25", "title": "Marché fermé", "closed": True, "tag": "G", "kind": "news"},
+    {"date": "2026-12-31", "title": "Pas de séance du soir", "early_close": "23:00", "blackout": False, "tag": "G", "kind": "news"},
+    {"date": "2027-01-01", "title": "Marché fermé", "closed": True, "tag": "G", "kind": "news"},
+    {"date": "2027-01-06", "time": "15:00", "title": "Inflation zone euro (flash)", "blackout": True, "tag": "G", "kind": "news"},
+    {"date": "2027-01-08", "time": "14:30", "title": "NFP (décembre)", "blackout": True, "tag": "P", "kind": "news"},
+    {"date": "2027-01-13", "time": "14:30", "title": "CPI US (décembre)", "blackout": True, "tag": "P", "kind": "news"},
+    {"date": "2027-01-27", "time": "20:00", "title": "Fed — FOMC", "blackout": True, "tag": "P", "kind": "news"},
+    {"date": "2027-02-04", "time": "14:15", "end": "14:45", "title": "BCE", "blackout": True, "tag": "P", "kind": "news"},
+]
+
+
+def load_config(path=None):
+    cfg = json.loads(json.dumps(DEFAULTS))
+    if path:
+        disk = json.loads(Path(path).read_text(encoding="utf-8"))
+        cfg = _merge(cfg, disk)
+    cfg["tick_6e"] = float(cfg["tick_6e"])
+    return cfg
+
+
+def _merge(base, over):
+    out = dict(base)
+    for key, value in (over or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = {**out[key], **value}
+        else:
+            out[key] = value
+    return out
+
+
+def parse_hm(text):
+    hour, minute = str(text).split(":")
+    return int(hour), int(minute)
+
+
+def to_tick(price, tick):
+    return int(round(float(price) / float(tick)))
+
+
+def price_of(ticks, tick):
+    if ticks is None:
+        return None
+    return round(float(ticks) * float(tick), 5)
+
+
+def money_6e(ticks, commission):
+    """PnL net en dollars pour un 6E. `ticks` inclut déjà le glissement."""
+    cents = int(ticks) * 625 - 2 * int(round(float(commission) * 100))
+    return cents / 100.0
+
+
+def money_m6e(ticks_6e, commission):
+    """Même écart de prix, compté en M6E. 1 tick 6E = 0,625 $ sur le micro."""
+    gross = (abs(int(ticks_6e)) * 125 + 1) // 2
+    if int(ticks_6e) < 0:
+        gross = -gross
+    cents = gross - 2 * int(round(float(commission) * 100))
+    return cents / 100.0
+
+
+def ingest(raw_bars, tick):
+    dedup = {}
+    for bar in raw_bars or []:
+        try:
+            stamp = int(bar["t"])
+            open_ = to_tick(bar["o"], tick)
+            high = to_tick(bar["h"], tick)
+            low = to_tick(bar["l"], tick)
+            close = to_tick(bar["c"], tick)
+        except (TypeError, ValueError, KeyError):
+            continue
+        if high < low:
+            high, low = low, high
+        if high - low > 4000 or high <= 0 or low <= 0:
+            continue
+        open_ = min(high, max(low, open_))
+        close = min(high, max(low, close))
+        volume = bar.get("v")
+        try:
+            volume = float(volume or 0)
+        except (TypeError, ValueError):
+            volume = 0.0
+        if volume < 0 or volume != volume:
+            volume = 0.0
+        dedup[stamp] = {"t": stamp, "o": open_, "h": high, "l": low, "c": close, "v": volume}
+    return [dedup[stamp] for stamp in sorted(dedup)]
+
+
+def third_wednesday(year, month):
+    weds = [
+        day for day in range(1, calendar.monthrange(year, month)[1] + 1)
+        if date(year, month, day).weekday() == 2
+    ]
+    return date(year, month, weds[2])
+
+
+def last_trade_date(year, month):
+    """2e jour ouvré avant le 3e mercredi (règle CME Euro FX)."""
+    cursor = third_wednesday(year, month)
+    found = 0
+    while found < 2:
+        cursor -= timedelta(days=1)
+        if cursor.weekday() < 5:
+            found += 1
+    return cursor
+
+
+def roll_date_for(year, month):
+    """Jeudi recommandé : 4 jours avant le dernier jour de cotation (guide : 10 déc., 11 mars)."""
+    cursor = last_trade_date(year, month) - timedelta(days=4)
+    while cursor.weekday() >= 5:
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def contract_code(year, month):
+    return f"6E{MONTH_CODE[month]}{year % 100:02d}"
+
+
+def build_rolls(year_from=2024, year_to=2028):
+    rolls = []
+    year, month = year_from, 6
+    while (year, month) <= (year_to, 12):
+        nxt_y, nxt_m = (year + 1, 3) if month == 12 else (year, month + 3)
+        roll = roll_date_for(year, month)
+        rolls.append({
+            "date": roll,
+            "last_trade": last_trade_date(year, month),
+            "from": contract_code(year, month),
+            "to": contract_code(nxt_y, nxt_m),
+            "confirmed": roll in (date(2026, 12, 10), date(2027, 3, 11)),
+        })
+        year, month = nxt_y, nxt_m
+    return rolls
+
+
+def contract_on(day, rolls):
+    current = rolls[0]["from"]
+    for roll in rolls:
+        if day >= roll["date"]:
+            current = roll["to"]
+        else:
+            break
+    return current
+
+
+def is_roll_day(day, rolls):
+    return any(roll["date"] == day for roll in rolls)
+
+
+def roll_on(day, rolls):
+    for roll in rolls:
+        if roll["date"] == day:
+            return roll
+    return None
+
+
+def cme_trade_date(epoch):
+    """Date de séance Globex (17:00–16:00 America/Chicago), pause quotidienne exclue."""
+    local = datetime.fromtimestamp(int(epoch), ZoneInfo("America/Chicago"))
+    weekday = local.weekday()
+    minutes = local.hour * 60 + local.minute
+    if weekday == 5:
+        return None
+    if weekday == 6 and minutes < 17 * 60:
+        return None
+    if weekday == 4 and minutes >= 17 * 60:
+        return None
+    if 16 * 60 <= minutes < 17 * 60 and weekday != 6:
+        return None
+    if minutes >= 17 * 60:
+        return local.date() + timedelta(days=1)
+    return local.date()
+
+
+def paris_session_date(epoch, cfg):
+    local = datetime.fromtimestamp(int(epoch), ZoneInfo(cfg["timezone"]))
+    start_h, start_m = parse_hm(cfg["profile_session"]["start"])
+    end_h, end_m = parse_hm(cfg["profile_session"]["end"])
+    minutes = local.hour * 60 + local.minute
+    start = start_h * 60 + start_m
+    end = end_h * 60 + end_m
+    if start < end:
+        if local.weekday() >= 5:
+            return None
+        if start <= minutes < end:
+            return local.date()
+        return None
+    if minutes >= start:
+        nxt = local.date() + timedelta(days=1)
+        return None if nxt.weekday() >= 5 else nxt
+    if minutes < end and local.weekday() < 5:
+        return local.date()
+    return None
+
+
+def session_date_of(epoch, cfg):
+    if cfg.get("align_cme"):
+        return cme_trade_date(epoch)
+    return paris_session_date(epoch, cfg)
+
+
+def session_bounds(day, cfg):
+    if cfg.get("align_cme"):
+        chicago = ZoneInfo("America/Chicago")
+        start = datetime.combine(day - timedelta(days=1), time(17, 0), tzinfo=chicago)
+        end = datetime.combine(day, time(16, 0), tzinfo=chicago)
+        return start, end
+    tz = ZoneInfo(cfg["timezone"])
+    sh, sm = parse_hm(cfg["profile_session"]["start"])
+    eh, em = parse_hm(cfg["profile_session"]["end"])
+    start = datetime.combine(day, time(sh, sm), tzinfo=tz)
+    end = datetime.combine(day, time(eh, em), tzinfo=tz)
+    if end <= start:
+        end += timedelta(days=1)
+    return start, end
+
+
+def group_sessions(bars, cfg):
+    groups = {}
+    order = []
+    for bar in bars:
+        day = session_date_of(bar["t"], cfg)
+        if day is None or day.weekday() >= 5:
+            continue
+        if day not in groups:
+            groups[day] = []
+            order.append(day)
+        groups[day].append(bar)
+    sessions = []
+    for day in order:
+        start, end = session_bounds(day, cfg)
+        sessions.append({
+            "date": day,
+            "bars": groups[day],
+            "start": int(start.timestamp()),
+            "end": int(end.timestamp()),
+            "week": (day.isocalendar()[0], day.isocalendar()[1]),
+        })
+    return sessions
+
+
+def _value_area(weights, percent):
+    """Expansion classique depuis le POC. weights: dict index -> volume."""
+    keys = sorted(weights)
+    imin, imax = keys[0], keys[-1]
+    total = 0.0
+    best = -1.0
+    poc = imin
+    mid = (imin + imax) / 2.0
+    for index in range(imin, imax + 1):
+        volume = float(weights.get(index, 0.0))
+        total += volume
+        if volume > best or (volume == best and abs(index - mid) < abs(poc - mid)):
+            best = volume
+            poc = index
+    target = percent * total
+    acc = float(weights.get(poc, 0.0))
+    lo = hi = poc
+    while acc < target - 1e-9 and (lo > imin or hi < imax):
+        up = float(weights.get(hi + 1, 0.0)) if hi + 1 <= imax else -1.0
+        down = float(weights.get(lo - 1, 0.0)) if lo - 1 >= imin else -1.0
+        if up < 0 and down < 0:
+            break
+        if up >= down and up >= 0:
+            hi += 1
+            acc += float(weights.get(hi, 0.0))
+        elif down >= 0:
+            lo -= 1
+            acc += float(weights.get(lo, 0.0))
+        else:
+            break
+    return poc, hi, lo, total, best
+
+
+def build_profile(bars, bin_ticks, value_area):
+    if not bars or len(bars) < 2:
+        return None
+    weights = {}
+    for bar in bars:
+        volume = bar["v"] if bar["v"] and bar["v"] > 0 else 1.0
+        low, high = bar["l"], bar["h"]
+        if high < low:
+            low, high = high, low
+        if high == low:
+            index = low // bin_ticks
+            weights[index] = weights.get(index, 0.0) + volume
+            continue
+        span = high - low + 1
+        for index in range(low // bin_ticks, high // bin_ticks + 1):
+            left = index * bin_ticks
+            right = left + bin_ticks - 1
+            overlap = min(high, right) - max(low, left) + 1
+            if overlap > 0:
+                weights[index] = weights.get(index, 0.0) + volume * (overlap / span)
+    if not weights:
+        return None
+    poc_i, hi_i, lo_i, total, poc_vol = _value_area(weights, value_area)
+    imin, imax = min(weights), max(weights)
+    positive = [weights[i] for i in range(imin, imax + 1) if weights.get(i, 0) > 0]
+    mean = (sum(positive) / len(positive)) if positive else 0.0
+    floor = max(0.7 * poc_vol, 1.25 * mean)
+    bins = []
+    hvn = []
+    lvn = []
+    for index in range(imin, imax + 1):
+        volume = float(weights.get(index, 0.0))
+        left = float(weights.get(index - 1, 0.0))
+        right = float(weights.get(index + 1, 0.0))
+        blo = index * bin_ticks
+        bhi = blo + bin_ticks - 1
+        center = blo + bin_ticks // 2
+        bins.append({"lo": blo, "hi": bhi, "p": center, "v": volume})
+        if volume > 0 and volume >= left and volume >= right and volume >= floor:
+            hvn.append({"lo": blo, "hi": bhi, "p": center, "v": volume})
+        if imin < index < imax and volume < left and volume < right and volume < mean:
+            lvn.append({"lo": blo, "hi": bhi, "p": center, "v": volume})
+    poc_lo = poc_i * bin_ticks
+    if not any(node["lo"] == poc_lo for node in hvn):
+        hvn.append({
+            "lo": poc_lo,
+            "hi": poc_lo + bin_ticks - 1,
+            "p": poc_lo + bin_ticks // 2,
+            "v": poc_vol,
+        })
+    hvn.sort(key=lambda node: -node["v"])
+    zones = _cluster_nodes(hvn)
+    return {
+        "poc": poc_i * bin_ticks + bin_ticks // 2,
+        "vah": hi_i * bin_ticks + bin_ticks - 1,
+        "val": lo_i * bin_ticks,
+        "bins": bins,
+        "hvn": hvn,
+        "hvn_zones": zones,
+        "lvn": lvn,
+        "bin_ticks": bin_ticks,
+        "total": total,
+    }
+
+
+def _cluster_nodes(nodes):
+    if not nodes:
+        return []
+    ordered = sorted(nodes, key=lambda node: node["lo"])
+    zones = []
+    current = dict(ordered[0])
+    for node in ordered[1:]:
+        if node["lo"] <= current["hi"] + 1:
+            current["hi"] = max(current["hi"], node["hi"])
+            current["lo"] = min(current["lo"], node["lo"])
+            if node["v"] > current["v"]:
+                current["v"] = node["v"]
+                current["p"] = node["p"]
+        else:
+            zones.append(current)
+            current = dict(node)
+    zones.append(current)
+    return zones
+
+
+def build_tpo(bars, start_epoch, tpo_minutes, row_ticks, value_area, min_rows, max_rows, ignore_tail):
+    if not bars:
+        return None
+    occupied = {}
+    width = tpo_minutes * 60
+    for bar in bars:
+        period = int((bar["t"] - start_epoch) // width)
+        if period < 0:
+            period = 0
+        for row in range(bar["l"] // row_ticks, bar["h"] // row_ticks + 1):
+            occupied.setdefault(row, set()).add(period)
+    if not occupied:
+        return None
+    counts = {row: len(periods) for row, periods in occupied.items()}
+    poc_i, hi_i, lo_i, _total, _best = _value_area(counts, value_area)
+    imin, imax = min(counts), max(counts)
+    singles = []
+    row = imin
+    while row <= imax:
+        if counts.get(row, 0) == 1:
+            start_row = row
+            while row + 1 <= imax and counts.get(row + 1, 0) == 1:
+                row += 1
+            length = row - start_row + 1
+            tail = start_row == imin or row == imax
+            if min_rows <= length <= max_rows and not (ignore_tail and tail):
+                singles.append({
+                    "lo": start_row * row_ticks,
+                    "hi": row * row_ticks + row_ticks - 1,
+                    "rows": length,
+                })
+        row += 1
+    rows = []
+    for index in range(imin, imax + 1):
+        count = counts.get(index, 0)
+        if count <= 0:
+            continue
+        letters = "".join(
+            TPO_LETTERS[period] if period < len(TPO_LETTERS) else str(period)
+            for period in sorted(occupied[index])
+        )
+        rows.append({
+            "p": index * row_ticks + row_ticks // 2,
+            "lo": index * row_ticks,
+            "hi": index * row_ticks + row_ticks - 1,
+            "n": count,
+            "letters": letters,
+            "single": count == 1,
+            "in_va": lo_i <= index <= hi_i,
+        })
+    return {
+        "poc": poc_i * row_ticks + row_ticks // 2,
+        "vah": hi_i * row_ticks + row_ticks - 1,
+        "val": lo_i * row_ticks,
+        "rows": rows,
+        "singles": singles,
+    }
+
+
+def build_vwap(bars):
+    pv = 0.0
+    vv = 0.0
+    series = []
+    saw_volume = False
+    last = None
+    for bar in bars:
+        typical = (bar["h"] + bar["l"] + bar["c"]) / 3.0
+        if bar["v"] and bar["v"] > 0:
+            saw_volume = True
+            pv += typical * bar["v"]
+            vv += bar["v"]
+            last = pv / vv
+        elif not saw_volume:
+            pv += typical
+            vv += 1.0
+            last = pv / vv
+        if last is not None:
+            series.append({"t": bar["t"], "v": last})
+    return series, (not saw_volume and bool(series))
+
+
+def analyze_session(session, cfg):
+    bars = session["bars"]
+    profile = build_profile(bars, int(cfg["profile_bin_ticks"]), float(cfg["value_area"]))
+    tpo = build_tpo(
+        bars,
+        session["start"],
+        int(cfg["tpo_minutes"]),
+        int(cfg["tpo_row_ticks"]),
+        float(cfg["value_area"]),
+        int(cfg["min_single_rows"]),
+        int(cfg["max_single_rows"]),
+        bool(cfg["ignore_tail_singles"]),
+    )
+    vwap, unweighted = build_vwap(bars)
+    ib_end = session["start"] + int(cfg["ib_minutes"]) * 60
+    ib_bars = [bar for bar in bars if bar["t"] < ib_end]
+    ib = None
+    if ib_bars:
+        ib = {"h": max(bar["h"] for bar in ib_bars), "l": min(bar["l"] for bar in ib_bars)}
+    session = dict(session)
+    session.update({
+        "profile": profile,
+        "tpo": tpo,
+        "vwap": vwap,
+        "vwap_unweighted": unweighted,
+        "open": bars[0]["o"],
+        "high": max(bar["h"] for bar in bars),
+        "low": min(bar["l"] for bar in bars),
+        "close": bars[-1]["c"],
+        "ib": ib,
+        "last_vwap": vwap[-1]["v"] if vwap else None,
+        "too_short": len(bars) < 12,
+    })
+    return session
+
+
+def classify_mode(open_tick, prev):
+    if prev is None:
+        return "sans_veille", "Pas de profil de veille sur le même contrat (début d'historique ou lendemain de roll)."
+    ref = prev.get("tpo") or prev.get("profile")
+    if not ref:
+        return "sans_veille", "La veille n'a pas de profil exploitable."
+    if ref["val"] <= open_tick <= ref["vah"]:
+        return (
+            "rotation",
+            "Ouverture dans la value area de la veille : marché équilibré, fade. [E]",
+        )
+    if open_tick > prev["high"] or open_tick < prev["low"]:
+        side = "au-dessus" if open_tick > prev["high"] else "en dessous"
+        return (
+            "desequilibre",
+            f"Ouverture {side} du range de la veille : marché déséquilibré. "
+            "Erwan ne pose pas d'ordre à l'avance. [E]",
+        )
+    return (
+        "indefini",
+        "Ouverture dans le range de la veille mais hors value area : cas non tranché par Erwan, pas d'ordre. [E]",
+    )
+
+
+def structural_stop(zones, level, direction, entry, min_sl, max_sl):
+    """Stop 1 tick derrière le HVN derrière le niveau. Plancher / plafond [P]."""
+    widened = False
+    missing = False
+    if direction > 0:
+        behind = [zone for zone in zones if zone["hi"] < level]
+        if not behind:
+            behind = [zone for zone in zones if zone["p"] < level]
+        if behind:
+            node = max(behind, key=lambda zone: zone["hi"])
+            stop = node["lo"] - 1
+        else:
+            node = None
+            missing = True
+            stop = entry - min_sl
+        if entry - stop < min_sl:
+            stop = entry - min_sl
+            widened = node is not None
+        if stop >= entry or entry - stop > max_sl:
+            return None
+    else:
+        behind = [zone for zone in zones if zone["lo"] > level]
+        if not behind:
+            behind = [zone for zone in zones if zone["p"] > level]
+        if behind:
+            node = min(behind, key=lambda zone: zone["lo"])
+            stop = node["hi"] + 1
+        else:
+            node = None
+            missing = True
+            stop = entry + min_sl
+        if stop - entry < min_sl:
+            stop = entry + min_sl
+            widened = node is not None
+        if stop <= entry or stop - entry > max_sl:
+            return None
+    return {
+        "sl": int(stop),
+        "node": None if node is None else int(node["p"]),
+        "widened": widened,
+        "missing": missing,
+    }
+
+
+def pick_target(entry, direction, pool, risk, cfg):
+    ahead = []
+    for price in pool:
+        dist = (price - entry) * direction
+        if dist > 0:
+            ahead.append((dist, price))
+    ahead.sort()
+    before = int(cfg["tp_ticks_before"])
+    min_rr = float(cfg["min_rr"])
+    max_target = int(cfg["max_target_ticks"])
+    for dist, price in ahead:
+        if dist > max_target:
+            break
+        target = price - direction * before
+        reward = (target - entry) * direction
+        if reward <= 0 or risk <= 0:
+            continue
+        ratio = reward / risk
+        if ratio + 1e-9 >= min_rr:
+            return int(target), int(price), int(reward), ratio
+    return None
+
+
+def _target_pool(tpo, profile):
+    pool = []
+    if tpo:
+        for key in ("poc", "vah", "val"):
+            if tpo.get(key) is not None:
+                pool.append(int(tpo[key]))
+    if profile:
+        for zone in profile.get("hvn_zones") or []:
+            pool.append(int(zone["p"]))
+    unique = []
+    for price in pool:
+        if price not in unique:
+            unique.append(price)
+    return unique
+
+
+def _bracket(direction, entry, level, profile, tpo, cfg):
+    if not profile:
+        return None
+    stop = structural_stop(
+        profile.get("hvn_zones") or [],
+        int(level),
+        direction,
+        int(entry),
+        int(cfg["min_stop_ticks"]),
+        int(cfg["max_stop_ticks"]),
+    )
+    if not stop:
+        return None
+    risk = abs(int(entry) - stop["sl"])
+    picked = pick_target(int(entry), direction, _target_pool(tpo, profile), risk, cfg)
+    if not picked:
+        return None
+    target, source, reward, ratio = picked
+    return {
+        "dir": direction,
+        "entry": int(entry),
+        "sl": stop["sl"],
+        "tp": target,
+        "tp_source": source,
+        "level": int(level),
+        "risk": risk,
+        "reward": reward,
+        "rr": ratio,
+        "node": stop["node"],
+        "widened": stop["widened"],
+        "missing_hvn": stop["missing"],
+    }
+
+
+def _confluence(level, levels, max_dist):
+    hits = []
+    for name, price in levels:
+        dist = abs(int(level) - int(price))
+        if dist <= max_dist:
+            hits.append({"name": name, "p": int(price), "ticks": dist})
+    hits.sort(key=lambda hit: hit["ticks"])
+    return hits[:4]
+
+
+def build_orders(session, prev, cfg, weekly_levels):
+    """Ordres pré-placés du jour. Le mode déséquilibré ne renvoie que des pistes non posées."""
+    mode, text = classify_mode(session["open"], prev)
+    if mode != "rotation" or prev is None:
+        ideas = []
+        if mode == "desequilibre" and prev is not None:
+            direction = 1 if session["open"] > prev["high"] else -1
+            ideas = trend_ideas(session, prev, direction, cfg)
+        return mode, text, [], ideas
+
+    ref = prev.get("tpo") or prev.get("profile")
+    profile = prev.get("profile")
+    if not ref or not profile:
+        return "sans_veille", "Profil de veille incomplet.", [], []
+
+    ahead = int(cfg["entry_ticks_ahead"])
+    candidates = []
+    for zone in ref.get("singles") or []:
+        mid = (zone["lo"] + zone["hi"]) // 2
+        if mid > ref["poc"] and zone["lo"] > ref["poc"]:
+            direction = -1
+            entry = zone["lo"] - ahead
+            level = zone["lo"]
+        elif mid < ref["poc"] and zone["hi"] < ref["poc"]:
+            direction = 1
+            entry = zone["hi"] + ahead
+            level = zone["hi"]
+        else:
+            continue
+        bracket = _bracket(direction, entry, level, profile, ref, cfg)
+        if not bracket:
+            continue
+        outside = zone["lo"] > ref["vah"] or zone["hi"] < ref["val"]
+        hits = _confluence(level, weekly_levels, int(cfg["confluence_ticks"]))
+        candidates.append({
+            **bracket,
+            "id": f"single-{level}-{direction}",
+            "setup": "single",
+            "label": "Single print veille",
+            "rank": 0 if outside else 1,
+            "rows": zone["rows"],
+            "preplace": True,
+            "conditional": False,
+            "confluence": hits,
+            "zone": zone,
+        })
+
+    poc_order = _poc_order(ref, profile, cfg, weekly_levels)
+    if poc_order:
+        candidates.append(poc_order)
+
+    va_width = ref["vah"] - ref["val"]
+    if va_width >= int(cfg["min_va_ticks"]):
+        for setup, direction, entry, level, label in (
+            ("val", 1, ref["val"] + ahead, ref["val"], "VAL veille"),
+            ("vah", -1, ref["vah"] - ahead, ref["vah"], "VAH veille"),
+        ):
+            bracket = _bracket(direction, entry, level, profile, ref, cfg)
+            if not bracket:
+                continue
+            hits = _confluence(level, weekly_levels, int(cfg["confluence_ticks"]))
+            candidates.append({
+                **bracket,
+                "id": f"{setup}-{level}",
+                "setup": setup,
+                "label": label,
+                "rank": 3,
+                "rows": 0,
+                "preplace": True,
+                "conditional": False,
+                "confluence": hits,
+            })
+
+    candidates.sort(key=lambda order: (
+        order["rank"],
+        0 if order["confluence"] else 1,
+        -order.get("rows", 0),
+        -order["rr"],
+    ))
+    chosen = []
+    span = int(cfg["profile_bin_ticks"])
+    for order in candidates:
+        if len(chosen) >= int(cfg["max_orders"]):
+            break
+        if any(abs(order["level"] - other["level"]) <= span and order.get("dir", 0) == other.get("dir", 0) for other in chosen):
+            continue
+        chosen.append(order)
+    for order in chosen:
+        order["notes"] = _order_notes(order, cfg)
+    return mode, text, chosen, []
+
+
+def _poc_order(ref, profile, cfg, weekly_levels):
+    ahead = int(cfg["entry_ticks_ahead"])
+    sides = {}
+    for direction, name in ((1, "long"), (-1, "short")):
+        entry = ref["poc"] + direction * ahead
+        bracket = _bracket(direction, entry, ref["poc"], profile, ref, cfg)
+        if bracket:
+            sides[name] = bracket
+    if not sides:
+        return None
+    hits = _confluence(ref["poc"], weekly_levels, int(cfg["confluence_ticks"]))
+    best_rr = max(side["rr"] for side in sides.values())
+    return {
+        "id": f"poc-{ref['poc']}",
+        "setup": "poc",
+        "label": "POC veille (2e contact)",
+        "rank": 2,
+        "rows": 0,
+        "preplace": True,
+        "conditional": True,
+        "level": int(ref["poc"]),
+        "dir": 0,
+        "entry": None,
+        "sl": None,
+        "tp": None,
+        "rr": best_rr,
+        "risk": max(side["risk"] for side in sides.values()),
+        "reward": max(side["reward"] for side in sides.values()),
+        "sides": sides,
+        "confluence": hits,
+        "widened": any(side["widened"] for side in sides.values()),
+        "missing_hvn": any(side["missing_hvn"] for side in sides.values()),
+        "node": None,
+    }
+
+
+def _order_notes(order, cfg):
+    notes = []
+    if order["setup"] == "single":
+        notes.append("Fade du single print de la veille, ordre limite 1 tick devant. [E]")
+    elif order["setup"] == "poc":
+        notes.append("Le POC ralentit : on entre au 2e contact seulement, pas au premier. [E]")
+        notes.append("Sens fixé par le côté d'où vient le prix (au-dessus → achat vers la VAH). [E]")
+    elif order["setup"] == "val":
+        notes.append("Achat de la VAL, objectif vers le POC / le prochain HVN. [E]")
+    elif order["setup"] == "vah":
+        notes.append("Vente de la VAH, objectif vers le POC / le prochain HVN. [E]")
+    if order.get("missing_hvn"):
+        notes.append(
+            f"Pas de HVN derrière le niveau : stop au plancher de {cfg['min_stop_ticks']} ticks. [P]"
+        )
+    elif order.get("widened"):
+        notes.append(
+            f"Stop structurel élargi au plancher de {cfg['min_stop_ticks']} ticks 6E "
+            "(les 3–5 ticks du Bund sont trop serrés). [P]"
+        )
+    else:
+        notes.append("Stop 1 tick derrière le nœud de fort volume situé derrière le niveau. [E]")
+    notes.append(
+        f"Objectif {cfg['tp_ticks_before']} ticks avant le prochain HVN, le POC ou le bord de VA. [E]"
+    )
+    if order["confluence"]:
+        names = ", ".join(f"{hit['name']} ({hit['ticks']} t)" for hit in order["confluence"])
+        notes.append(f"Confluence avec la semaine : {names}. [K]")
+    else:
+        notes.append("Pas de confluence avec le profil de la semaine. [K]")
+    if order["setup"] != "poc":
+        notes.append("Filtre R:R minimum ajouté, Erwan n'en donne pas. [P]")
+    return notes
+
+
+def trend_ideas(session, prev, direction, cfg):
+    """Pistes LVN dans le sens du VWAP. Jamais posées, jamais backtestées. [E]"""
+    profile = session.get("profile")
+    ref = (prev.get("tpo") or prev.get("profile")) if prev else None
+    if not profile or not ref:
+        return []
+    vwap = session.get("last_vwap")
+    close = session["close"]
+    ideas = []
+    for node in profile.get("lvn") or []:
+        level = int(node["p"])
+        entry = level + direction * int(cfg["entry_ticks_ahead"])
+        if direction > 0 and not (vwap is not None and close > vwap and entry > vwap):
+            continue
+        if direction < 0 and not (vwap is not None and close < vwap and entry < vwap):
+            continue
+        if not any((bar["c"] - level) * direction >= int(cfg["breakout_ticks"]) for bar in session["bars"]):
+            continue
+        bracket = _bracket(direction, entry, level, profile, ref, cfg)
+        if not bracket:
+            continue
+        ideas.append({
+            **bracket,
+            "id": f"lvn-{level}-{direction}",
+            "setup": "lvn",
+            "label": "Retour LVN (piste, non posée)",
+            "preplace": False,
+            "conditional": False,
+            "confluence": [],
+            "notes": [
+                "Tendance : retour sur le LVN dans le sens du VWAP, stop derrière le HVN. [E]",
+                "Erwan ne pose pas cet ordre à l'avance sur une journée déséquilibrée. Hors backtest. [E]",
+            ],
+        })
+    ideas.sort(key=lambda order: abs(order["entry"] - close))
+    return ideas[:3]
+
+
+def hits_entry(bar, entry, direction, mode, through):
+    if direction > 0:
+        limit = entry if mode == "touch" else entry - through
+        return bar["l"] <= limit
+    limit = entry if mode == "touch" else entry + through
+    return bar["h"] >= limit
+
+
+def hit_sl(bar, direction, stop):
+    if direction > 0:
+        return bar["l"] <= stop
+    return bar["h"] >= stop
+
+
+def hit_tp(bar, direction, target):
+    if direction > 0:
+        return bar["h"] >= target
+    return bar["l"] <= target
+
+
+def stop_exit(direction, stop, mode, slip):
+    if mode == "conservative":
+        return stop - direction * slip
+    return stop
+
+
+def _trade_from(position, exit_tick, reason, stamp, cfg):
+    pnl = (exit_tick - position["entry"]) * position["dir"]
+    risk = abs(position["entry"] - position["sl"])
+    net6 = money_6e(pnl, cfg["commission_6e"])
+    netm = money_m6e(pnl, cfg["commission_m6e"])
+    return {
+        "id": position["id"],
+        "setup": position["setup"],
+        "label": position.get("label") or position["setup"],
+        "dir": position["dir"],
+        "entry": position["entry"],
+        "sl": position["sl"],
+        "tp": position["tp"],
+        "exit": int(exit_tick),
+        "reason": reason,
+        "pnl_ticks": int(pnl),
+        "net_usd_6e": net6,
+        "net_usd_m6e": netm,
+        "net_r": (net6 / (risk * 6.25)) if risk else 0.0,
+        "gross_r": (pnl / risk) if risk else 0.0,
+        "risk_ticks": int(risk),
+        "entry_t": position["entry_t"],
+        "exit_t": int(stamp),
+        "status": "closed",
+    }
+
+
+def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
+    """Backtest d'une séance. SL prioritaire si SL et TP sont dans la même barre."""
+    w0, w1 = window
+    through = int(cfg["through_ticks"]) if mode == "conservative" else 0
+    slip = int(cfg["stop_slippage_ticks"]) if mode == "conservative" else 0
+    away_need = int(cfg["poc_away_ticks"])
+    resting = [copy.deepcopy(order) for order in orders if order.get("preplace") and not order.get("conditional")]
+    poc = None
+    for order in orders:
+        if order.get("preplace") and order.get("conditional"):
+            poc = copy.deepcopy(order)
+            break
+    for order in resting:
+        order["state"] = "actif"
+    if poc:
+        poc["state"] = "en attente du 2e contact"
+
+    trades = []
+    pos = None
+    away = True
+    touches = 0
+    prev_close = None
+    poc_done = poc is None
+    last_win = None
+    for bar in bars:
+        if w0 <= bar["t"] < w1:
+            last_win = bar
+
+    def phase_of(stamp):
+        if stamp < w0:
+            return "pre"
+        if stamp >= w1:
+            return "post"
+        for start, end, _title in blackouts:
+            if start <= stamp < end:
+                return "news"
+        return "active"
+
+    def finish(position, exit_tick, reason, stamp):
+        trades.append(_trade_from(position, exit_tick, reason, stamp, cfg))
+
+    def take(order, bar):
+        if not hits_entry(bar, order["entry"], order["dir"], mode, through):
+            return "none", None
+        position = dict(order)
+        position["entry_t"] = bar["t"]
+        if hit_sl(bar, order["dir"], order["sl"]):
+            finish(position, stop_exit(order["dir"], order["sl"], mode, slip), "stop", bar["t"])
+            order["state"] = "stop"
+            return "closed", None
+        if hit_tp(bar, order["dir"], order["tp"]):
+            finish(position, order["tp"], "objectif", bar["t"])
+            order["state"] = "objectif"
+            return "closed", None
+        order["state"] = "en position"
+        return "open", position
+
+    def flatten_now(position, bar):
+        exit_tick = bar["c"] - position["dir"] * slip
+        finish(position, exit_tick, "fin de fenêtre", bar["t"])
+
+    def on_poc(bar, ph, can_fill):
+        nonlocal away, touches, poc_done
+        if poc is None or poc_done:
+            return None
+        level = poc["level"]
+        if bar["l"] <= level <= bar["h"]:
+            if not away:
+                return None
+            touches += 1
+            away = False
+            if touches != 2:
+                return None
+            poc_done = True
+            if ph != "active":
+                poc["state"] = (
+                    "manqué avant la fenêtre" if ph == "pre"
+                    else "annulé news" if ph == "news"
+                    else "expiré"
+                )
+                return None
+            if not can_fill:
+                poc["state"] = "reporté : déjà en position"
+                return None
+            ref = bar["o"] if prev_close is None else prev_close
+            direction = 1 if ref > level else -1
+            if ref == level:
+                direction = 1 if bar["o"] >= level else -1
+            side = poc["sides"].get("long" if direction == 1 else "short")
+            if not side:
+                poc["state"] = "côté non valide"
+                return None
+            return {
+                **side,
+                "id": poc["id"],
+                "setup": "poc",
+                "label": poc["label"],
+                "preplace": True,
+            }
+        if bar["h"] < level - away_need or bar["l"] > level + away_need:
+            away = True
+        return None
+
+    for bar in bars:
+        ph = phase_of(bar["t"])
+        is_last = last_win is not None and bar["t"] == last_win["t"]
+        if ph == "news":
+            for order in resting:
+                if order["state"] == "actif":
+                    order["state"] = "annulé news"
+            if poc and not poc_done:
+                poc_done = True
+                poc["state"] = "annulé news"
+
+        if pos is not None:
+            if hit_sl(bar, pos["dir"], pos["sl"]):
+                finish(pos, stop_exit(pos["dir"], pos["sl"], mode, slip), "stop", bar["t"])
+                pos = None
+            elif hit_tp(bar, pos["dir"], pos["tp"]):
+                finish(pos, pos["tp"], "objectif", bar["t"])
+                pos = None
+            elif is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+                flatten_now(pos, bar)
+                pos = None
+            on_poc(bar, ph, False)
+            prev_close = bar["c"]
+            continue
+
+        poc_order = on_poc(bar, ph, True)
+        if poc_order is not None and ph == "active":
+            kind, pos = take(poc_order, bar)
+            if poc:
+                poc["state"] = poc_order.get("state") or ("en position" if kind == "open" else poc["state"])
+                if kind == "closed":
+                    poc["state"] = trades[-1]["reason"] if trades else poc["state"]
+                elif kind == "open":
+                    poc["state"] = "en position"
+                elif kind == "none":
+                    poc["state"] = "2e contact sans remplissage"
+            if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+                flatten_now(pos, bar)
+                pos = None
+                if poc:
+                    poc["state"] = "fin de fenêtre"
+            prev_close = bar["c"]
+            continue
+
+        if ph == "pre":
+            for order in resting:
+                if order["state"] == "actif" and hit_sl(bar, order["dir"], order["sl"]):
+                    order["state"] = "invalidé avant la fenêtre"
+        elif ph == "active":
+            for order in resting:
+                if order["state"] != "actif":
+                    continue
+                if hits_entry(bar, order["entry"], order["dir"], mode, through):
+                    kind, pos = take(order, bar)
+                    if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+                        flatten_now(pos, bar)
+                        pos = None
+                        order["state"] = "fin de fenêtre"
+                    break
+                if hit_sl(bar, order["dir"], order["sl"]):
+                    order["state"] = "invalidé"
+        prev_close = bar["c"]
+
+    if pos is not None and not allow_flatten:
+        last = bars[-1]
+        pnl = (last["c"] - pos["entry"]) * pos["dir"]
+        open_position = {
+            "id": pos["id"],
+            "setup": pos["setup"],
+            "dir": pos["dir"],
+            "entry": pos["entry"],
+            "sl": pos["sl"],
+            "tp": pos["tp"],
+            "mark": last["c"],
+            "pnl_ticks": int(pnl),
+            "net_usd_6e": money_6e(pnl, cfg["commission_6e"]),
+            "entry_t": pos["entry_t"],
+            "status": "open",
+        }
+    else:
+        open_position = None
+        if pos is not None and allow_flatten and last_win is not None:
+            flatten_now(pos, last_win)
+            pos = None
+
+    for order in resting:
+        if order["state"] == "actif":
+            order["state"] = "en attente" if not allow_flatten else "expiré"
+        elif order["state"] == "en position":
+            order["state"] = trades[-1]["reason"] if trades and trades[-1]["id"] == order["id"] else order["state"]
+    if poc and poc["state"] == "en attente du 2e contact" and allow_flatten:
+        poc["state"] = "pas de 2e contact"
+    if poc and poc["state"] == "en position" and trades and trades[-1]["id"] == poc["id"]:
+        poc["state"] = trades[-1]["reason"]
+
+    states = {order["id"]: order["state"] for order in resting}
+    if poc:
+        states[poc["id"]] = poc["state"]
+    return trades, states, open_position
+
+
+def _touched(price, bars):
+    return any(bar["l"] <= price <= bar["h"] for bar in bars)
+
+
+def weekly_levels_from(profile, label_prefix):
+    if not profile:
+        return []
+    levels = [
+        (f"POC {label_prefix}", profile["poc"]),
+        (f"VAH {label_prefix}", profile["vah"]),
+        (f"VAL {label_prefix}", profile["val"]),
+    ]
+    for zone in (profile.get("hvn_zones") or [])[:6]:
+        levels.append((f"HVN {label_prefix}", zone["p"]))
+    return levels
+
+
+def same_contract_prior(ready, index, rolls):
+    day = ready[index]["date"]
+    contract = contract_on(day, rolls)
+    for cursor in range(index - 1, -1, -1):
+        prev = ready[cursor]
+        if is_roll_day(prev["date"], rolls):
+            continue
+        if contract_on(prev["date"], rolls) != contract:
+            return None
+        if prev.get("too_short") or not (prev.get("tpo") or prev.get("profile")):
+            continue
+        return prev
+    return None
+
+
+def events_on(day):
+    iso = day.isoformat()
+    return [event for event in NEWS if event["date"] == iso]
+
+
+def is_closed_day(day):
+    return any(event.get("closed") for event in events_on(day))
+
+
+def window_bounds(day, cfg):
+    tz = ZoneInfo(cfg["timezone"])
+    sh, sm = parse_hm(cfg["trading_window"]["start"])
+    eh, em = parse_hm(cfg["trading_window"]["end"])
+    start = datetime.combine(day, time(sh, sm), tzinfo=tz)
+    end = datetime.combine(day, time(eh, em), tzinfo=tz)
+    if end <= start:
+        end += timedelta(days=1)
+    for event in events_on(day):
+        if event.get("early_close"):
+            ch, cm = parse_hm(event["early_close"])
+            cap = datetime.combine(day, time(ch, cm), tzinfo=tz)
+            if cap < end:
+                end = cap
+    return int(start.timestamp()), int(end.timestamp())
+
+
+def blackouts_for(day, cfg):
+    tz = ZoneInfo(cfg["timezone"])
+    spans = []
+    for event in events_on(day):
+        if not event.get("blackout") or not event.get("time"):
+            continue
+        hour, minute = parse_hm(event["time"])
+        start = datetime.combine(day, time(hour, minute), tzinfo=tz) - timedelta(minutes=int(cfg["news_before_min"]))
+        if event.get("end"):
+            end_h, end_m = parse_hm(event["end"])
+            end = datetime.combine(day, time(end_h, end_m), tzinfo=tz) + timedelta(minutes=int(cfg["news_after_min"]))
+        else:
+            end = datetime.combine(day, time(hour, minute), tzinfo=tz) + timedelta(minutes=int(cfg["news_after_min"]))
+        spans.append((int(start.timestamp()), int(end.timestamp()), event["title"]))
+    return spans
+
+
+def news_overlaps_window(day, cfg):
+    w0, w1 = window_bounds(day, cfg)
+    return any(not (end <= w0 or start >= w1) for start, end, _title in blackouts_for(day, cfg))
+
+
+def summarize(trades):
+    closed = [trade for trade in trades if trade.get("status") == "closed"]
+    wins = [trade for trade in closed if trade["net_usd_6e"] > 0]
+    losses = [trade for trade in closed if trade["net_usd_6e"] < 0]
+    count = len(closed)
+    gross_win = sum(trade["net_usd_6e"] for trade in wins)
+    gross_loss = -sum(trade["net_usd_6e"] for trade in losses)
+    equity = []
+    acc_r = 0.0
+    acc6 = 0.0
+    accm = 0.0
+    peak6 = 0.0
+    peak_r = 0.0
+    max_dd6 = 0.0
+    max_dd_r = 0.0
+    for trade in closed:
+        acc_r += trade["net_r"]
+        acc6 += trade["net_usd_6e"]
+        accm += trade["net_usd_m6e"]
+        peak6 = max(peak6, acc6)
+        peak_r = max(peak_r, acc_r)
+        max_dd6 = min(max_dd6, acc6 - peak6)
+        max_dd_r = min(max_dd_r, acc_r - peak_r)
+        equity.append({
+            "t": trade["exit_t"],
+            "r": round(acc_r, 4),
+            "usd6": round(acc6, 2),
+            "usdm": round(accm, 2),
+        })
+    by_setup = {}
+    for trade in closed:
+        bucket = by_setup.setdefault(trade["setup"], {"n": 0, "wins": 0, "usd6": 0.0, "r": 0.0, "win_usd": 0.0, "loss_usd": 0.0})
+        bucket["n"] += 1
+        bucket["usd6"] += trade["net_usd_6e"]
+        bucket["r"] += trade["net_r"]
+        if trade["net_usd_6e"] > 0:
+            bucket["wins"] += 1
+            bucket["win_usd"] += trade["net_usd_6e"]
+        elif trade["net_usd_6e"] < 0:
+            bucket["loss_usd"] += trade["net_usd_6e"]
+    setups = []
+    for name, bucket in by_setup.items():
+        loss_abs = -bucket["loss_usd"]
+        setups.append({
+            "setup": name,
+            "n": bucket["n"],
+            "wins": bucket["wins"],
+            "win_rate": round(100.0 * bucket["wins"] / bucket["n"], 1) if bucket["n"] else None,
+            "avg_r": round(bucket["r"] / bucket["n"], 3) if bucket["n"] else None,
+            "net_usd_6e": round(bucket["usd6"], 2),
+            "profit_factor": round(bucket["win_usd"] / loss_abs, 3) if loss_abs > 0 else None,
+        })
+    setups.sort(key=lambda row: (-row["n"], row["setup"]))
+    return {
+        "n": count,
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate": round(100.0 * len(wins) / count, 1) if count else None,
+        "avg_r": round(sum(trade["net_r"] for trade in closed) / count, 3) if count else None,
+        "avg_gross_r": round(sum(trade["gross_r"] for trade in closed) / count, 3) if count else None,
+        "profit_factor": round(gross_win / gross_loss, 3) if gross_loss > 0 else None,
+        "net_usd_6e": round(acc6, 2),
+        "net_usd_m6e": round(accm, 2),
+        "max_dd_usd_6e": round(max_dd6, 2),
+        "max_dd_r": round(max_dd_r, 3),
+        "equity": equity,
+        "by_setup": setups,
+    }
+
+
+def _week_profile(bars, cfg):
+    if len(bars) < 12:
+        return None
+    return build_profile(bars, int(cfg["profile_bin_ticks"]), float(cfg["value_area"]))
+
+
+def _export_profile(profile, tick):
+    if not profile:
+        return None
+    return {
+        "poc": price_of(profile["poc"], tick),
+        "vah": price_of(profile["vah"], tick),
+        "val": price_of(profile["val"], tick),
+        "bin": price_of(profile["bin_ticks"], tick),
+        "bins": [
+            {"p": price_of(node["p"], tick), "v": round(node["v"], 1)}
+            for node in profile["bins"] if node["v"] > 0
+        ],
+        "hvn": [price_of(node["p"], tick) for node in profile["hvn_zones"]],
+        "lvn": [price_of(node["p"], tick) for node in profile["lvn"]],
+    }
+
+
+def _export_tpo(tpo, tick):
+    if not tpo:
+        return None
+    return {
+        "poc": price_of(tpo["poc"], tick),
+        "vah": price_of(tpo["vah"], tick),
+        "val": price_of(tpo["val"], tick),
+        "singles": [
+            {"lo": price_of(zone["lo"], tick), "hi": price_of(zone["hi"], tick), "rows": zone["rows"]}
+            for zone in tpo["singles"]
+        ],
+        "rows": [
+            {
+                "p": price_of(row["p"], tick),
+                "n": row["n"],
+                "letters": row["letters"],
+                "single": row["single"],
+                "in_va": row["in_va"],
+            }
+            for row in tpo["rows"]
+        ],
+    }
+
+
+def _export_order(order, tick, cfg):
+    def side_view(side, direction_name):
+        if not side:
+            return None
+        return {
+            "direction": direction_name,
+            "entry": price_of(side["entry"], tick),
+            "sl": price_of(side["sl"], tick),
+            "tp": price_of(side["tp"], tick),
+            "risk_ticks": side["risk"],
+            "reward_ticks": side["reward"],
+            "rr": round(side["rr"], 2),
+            "risk_usd_6e": round(side["risk"] * 6.25, 2),
+            "risk_usd_m6e": round(money_m6e(-side["risk"], 0) * -1, 2),
+            "node": price_of(side["node"], tick),
+        }
+
+    view = {
+        "id": order["id"],
+        "setup": order["setup"],
+        "label": order["label"],
+        "preplace": bool(order.get("preplace")),
+        "conditional": bool(order.get("conditional")),
+        "direction": "ACHAT" if order.get("dir") == 1 else "VENTE" if order.get("dir") == -1 else "CONDITIONNEL",
+        "entry": price_of(order.get("entry"), tick),
+        "sl": price_of(order.get("sl"), tick),
+        "tp": price_of(order.get("tp"), tick),
+        "level": price_of(order.get("level"), tick),
+        "risk_ticks": order.get("risk"),
+        "reward_ticks": order.get("reward"),
+        "rr": round(order["rr"], 2) if order.get("rr") is not None else None,
+        "risk_usd_6e": round(order["risk"] * 6.25, 2) if order.get("risk") else None,
+        "risk_usd_m6e": round(abs(money_m6e(-order["risk"], 0)), 2) if order.get("risk") else None,
+        "confluence": [
+            {"name": hit["name"], "price": price_of(hit["p"], tick), "ticks": hit["ticks"]}
+            for hit in order.get("confluence") or []
+        ],
+        "notes": order.get("notes") or [],
+        "sources": ["E", "P", "K"],
+    }
+    if order.get("conditional"):
+        view["scenarios"] = [
+            side for side in (
+                side_view(order["sides"].get("long"), "ACHAT"),
+                side_view(order["sides"].get("short"), "VENTE"),
+            ) if side
+        ]
+    else:
+        reward = order.get("reward") or 0
+        risk = order.get("risk") or 0
+        slip = int(cfg["stop_slippage_ticks"])
+        if risk:
+            win = money_6e(reward, cfg["commission_6e"])
+            loss = abs(money_6e(-(risk + slip), cfg["commission_6e"]))
+            view["rr_net_6e"] = round(win / loss, 2) if loss else None
+            view["win_usd_6e"] = round(win, 2)
+            view["loss_usd_6e_cons"] = round(loss, 2)
+            win_m = money_m6e(reward, cfg["commission_m6e"])
+            loss_m = abs(money_m6e(-(risk + slip), cfg["commission_m6e"]))
+            view["rr_net_m6e"] = round(win_m / loss_m, 2) if loss_m else None
+            view["risk_usd_m6e"] = round(abs(money_m6e(-risk, 0)), 2)
+    return view
+
+
+def _export_trade(trade, tick, day):
+    return {
+        "id": trade["id"],
+        "date": day.isoformat(),
+        "setup": trade["setup"],
+        "label": trade.get("label") or trade["setup"],
+        "direction": "ACHAT" if trade["dir"] == 1 else "VENTE",
+        "entry": price_of(trade["entry"], tick),
+        "sl": price_of(trade["sl"], tick),
+        "tp": price_of(trade["tp"], tick),
+        "exit": price_of(trade["exit"], tick),
+        "reason": trade["reason"],
+        "pnl_ticks": trade["pnl_ticks"],
+        "net_usd_6e": trade["net_usd_6e"],
+        "net_usd_m6e": trade["net_usd_m6e"],
+        "net_r": round(trade["net_r"], 3),
+        "gross_r": round(trade["gross_r"], 3),
+        "risk_ticks": trade["risk_ticks"],
+        "entry_t": trade["entry_t"],
+        "exit_t": trade["exit_t"],
+    }
+
+
+def _session_row(session, tick, rolls):
+    profile = session.get("profile") or {}
+    tpo = session.get("tpo") or {}
+    roll = roll_on(session["date"], rolls)
+    return {
+        "date": session["date"].isoformat(),
+        "contract": session.get("contract"),
+        "roll": bool(session.get("roll")),
+        "roll_from": roll["from"] if roll else None,
+        "roll_to": roll["to"] if roll else None,
+        "closed": bool(session.get("closed_market")),
+        "mode": session.get("mode"),
+        "bars": len(session["bars"]),
+        "open": price_of(session.get("open"), tick),
+        "high": price_of(session.get("high"), tick),
+        "low": price_of(session.get("low"), tick),
+        "close": price_of(session.get("close"), tick),
+        "poc_vol": price_of(profile.get("poc"), tick),
+        "vah_vol": price_of(profile.get("vah"), tick),
+        "val_vol": price_of(profile.get("val"), tick),
+        "poc_tpo": price_of(tpo.get("poc"), tick),
+        "vah_tpo": price_of(tpo.get("vah"), tick),
+        "val_tpo": price_of(tpo.get("val"), tick),
+    }
+
+
+def aggregate(bars, seconds, tick):
+    candles = []
+    current = None
+    bucket = None
+    for bar in bars:
+        key = bar["t"] - (bar["t"] % seconds)
+        if current is None or key != bucket:
+            if current:
+                candles.append(current)
+            bucket = key
+            current = {
+                "time": key,
+                "open": price_of(bar["o"], tick),
+                "high": price_of(bar["h"], tick),
+                "low": price_of(bar["l"], tick),
+                "close": price_of(bar["c"], tick),
+                "volume": bar["v"] or 0,
+            }
+        else:
+            current["high"] = max(current["high"], price_of(bar["h"], tick))
+            current["low"] = min(current["low"], price_of(bar["l"], tick))
+            current["close"] = price_of(bar["c"], tick)
+            current["volume"] += bar["v"] or 0
+    if current:
+        candles.append(current)
+    for candle in candles:
+        candle["volume"] = round(candle["volume"], 0)
+    return candles
+
+
+def _naked_public(naked, last_price, tick, cfg, exclude_day):
+    items = []
+    for node in naked:
+        if node.get("kind") == "day" and node.get("date") == exclude_day:
+            continue
+        if abs(node["p"] - last_price) > int(cfg["naked_max_distance_ticks"]):
+            continue
+        items.append(node)
+    items.sort(key=lambda node: abs(node["p"] - last_price))
+    trimmed = items[: int(cfg["naked_max"])]
+    return [
+        {
+            "price": price_of(node["p"], tick),
+            "kind": node["kind"],
+            "label": node["label"],
+            "date": node["date"],
+            "res": node.get("res", "5m"),
+        }
+        for node in trimmed
+    ]
+
+
+def _calendar(rolls):
+    events = [dict(event) for event in NEWS]
+    for roll in rolls:
+        if roll["date"] < date(2026, 1, 1) or roll["date"] > date(2028, 6, 30):
+            continue
+        events.append({
+            "date": roll["date"].isoformat(),
+            "title": f"Roll {roll['from']} → {roll['to']}",
+            "kind": "roll",
+            "roll": True,
+            "confirmed": roll["confirmed"],
+            "from": roll["from"],
+            "to": roll["to"],
+            "last_trade": roll["last_trade"].isoformat(),
+            "tag": "G" if roll["confirmed"] else "P",
+            "blackout": False,
+        })
+    events.sort(key=lambda event: (event["date"], event.get("title") or ""))
+    return events
+
+
+def _iso(stamp, tz):
+    return datetime.fromtimestamp(int(stamp), tz).isoformat()
+
+
+def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
+    cfg = cfg or load_config()
+    tick = float(cfg["tick_6e"])
+    tz = ZoneInfo(cfg["timezone"])
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    rolls = build_rolls()
+    bars = ingest(raw_5m, tick)
+    sessions = [analyze_session(session, cfg) for session in group_sessions(bars, cfg)]
+    for session in sessions:
+        session["contract"] = contract_on(session["date"], rolls)
+        session["roll"] = is_roll_day(session["date"], rolls)
+        session["closed_market"] = is_closed_day(session["date"])
+
+    week_bars = []
+    week_id = None
+    prev_week = None
+    naked = []
+    plans = []
+    trades_touch = []
+    trades_cons = []
+    open_touch = None
+    open_cons = None
+    days = {
+        "sessions": len(sessions),
+        "rotation": 0,
+        "desequilibre": 0,
+        "indefini": 0,
+        "roll": 0,
+        "ferme": 0,
+        "sans_veille": 0,
+        "trop_courte": 0,
+        "with_orders": 0,
+        "news": 0,
+    }
+
+    for index, session in enumerate(sessions):
+        if week_id is None:
+            week_id = session["week"]
+        elif session["week"] != week_id:
+            profile = _week_profile(week_bars, cfg)
+            if profile:
+                prev_week = {"profile": profile, "week": week_id, "res": "5m"}
+                naked.append({
+                    "p": profile["poc"],
+                    "kind": "week",
+                    "label": f"POC S{week_id[1]}",
+                    "date": sessions[index - 1]["date"].isoformat(),
+                    "res": "5m",
+                })
+            week_bars = []
+            week_id = session["week"]
+
+        developing = None
+        dev_profile = _week_profile(week_bars, cfg)
+        if dev_profile:
+            developing = {"profile": dev_profile}
+
+        prior = same_contract_prior(sessions, index, rolls)
+        levels = []
+        if prev_week:
+            levels += weekly_levels_from(prev_week["profile"], "semaine")
+        if developing:
+            levels += weekly_levels_from(developing["profile"], "semaine en cours")
+        for node in naked:
+            levels.append((node["label"], node["p"]))
+
+        allow_flatten = True
+        local_now = now.astimezone(tz)
+        w0, w1 = window_bounds(session["date"], cfg)
+        if local_now.date() == session["date"] and w0 <= int(now.timestamp()) < w1:
+            allow_flatten = False
+
+        if session["roll"]:
+            mode, text = "roll", (
+                f"Jour de roll {session['contract']} : pas de trade, les niveaux de la veille "
+                "sont ceux de l'autre échéance. [G]"
+            )
+            orders, ideas = [], []
+            days["roll"] += 1
+        elif session["closed_market"]:
+            mode, text = "ferme", "Marché fermé : pas de trade. [G]"
+            orders, ideas = [], []
+            days["ferme"] += 1
+        elif session["too_short"]:
+            mode, text = "trop_courte", "Séance trop courte pour un profil fiable."
+            orders, ideas = [], []
+            days["trop_courte"] += 1
+        else:
+            mode, text, orders, ideas = build_orders(session, prior, cfg, levels)
+            days[mode] = days.get(mode, 0) + 1
+
+        session["mode"] = mode
+        if news_overlaps_window(session["date"], cfg) and mode == "rotation":
+            days["news"] += 1
+        if any(order.get("preplace") for order in orders):
+            days["with_orders"] += 1
+
+        blackouts = blackouts_for(session["date"], cfg)
+        touch_trades, touch_states, touch_open = simulate(
+            orders, session["bars"], cfg, "touch", (w0, w1), blackouts, allow_flatten
+        )
+        cons_trades, cons_states, cons_open = simulate(
+            orders, session["bars"], cfg, "conservative", (w0, w1), blackouts, allow_flatten
+        )
+        for trade in touch_trades:
+            trade["label"] = next((order["label"] for order in orders if order["id"] == trade["id"]), trade["setup"])
+            trades_touch.append((session["date"], trade))
+        for trade in cons_trades:
+            trade["label"] = next((order["label"] for order in orders if order["id"] == trade["id"]), trade["setup"])
+            trades_cons.append((session["date"], trade))
+        if touch_open:
+            open_touch = (session["date"], touch_open)
+        if cons_open:
+            open_cons = (session["date"], cons_open)
+
+        plan_orders = []
+        for order in orders:
+            exported = _export_order(order, tick, cfg)
+            exported["sim"] = {
+                "touch": touch_states.get(order["id"]),
+                "conservative": cons_states.get(order["id"]),
+            }
+            plan_orders.append(exported)
+        plans.append({
+            "date": session["date"].isoformat(),
+            "contract": session["contract"],
+            "mode": mode,
+            "text": text,
+            "live": not allow_flatten,
+            "news": [
+                {"title": event["title"], "time": event.get("time"), "tag": event.get("tag"), "blackout": bool(event.get("blackout"))}
+                for event in events_on(session["date"])
+            ],
+            "blackouts": [
+                {"start": start, "end": end, "title": title}
+                for start, end, title in blackouts
+            ],
+            "window": {"start": w0, "end": w1},
+            "orders": plan_orders,
+            "ideas": [_export_order(idea, tick, cfg) for idea in ideas],
+            "prior_date": prior["date"].isoformat() if prior else None,
+        })
+
+        naked = [node for node in naked if not _touched(node["p"], session["bars"])]
+        if not session["roll"] and not session["too_short"]:
+            if session.get("profile"):
+                naked.append({
+                    "p": session["profile"]["poc"],
+                    "kind": "day",
+                    "label": f"VPOC {session['date'].strftime('%d/%m')}",
+                    "date": session["date"].isoformat(),
+                    "res": "5m",
+                })
+            if session.get("tpo") and session.get("profile"):
+                if abs(session["tpo"]["poc"] - session["profile"]["poc"]) > int(cfg["tpo_row_ticks"]):
+                    naked.append({
+                        "p": session["tpo"]["poc"],
+                        "kind": "day",
+                        "label": f"POC TPO {session['date'].strftime('%d/%m')}",
+                        "date": session["date"].isoformat(),
+                        "res": "5m",
+                    })
+        week_bars.extend(session["bars"])
+
+    current_week = _week_profile(week_bars, cfg)
+    focus = sessions[-1] if sessions else None
+    prior_chart = sessions[-2] if len(sessions) > 1 else None
+    tick_cfg = tick
+
+    def candles_for(session, seconds):
+        return aggregate(session["bars"], seconds, tick_cfg) if session else []
+
+    show_weeks = []
+    if sessions:
+        weeks = []
+        for session in sessions:
+            if session["week"] not in weeks:
+                weeks.append(session["week"])
+        show_weeks = weeks[-2:]
+    week_bars_visible = [bar for session in sessions if session["week"] in show_weeks for bar in session["bars"]]
+
+    focus_plan = plans[-1] if plans else None
+    exported_touch = [_export_trade(trade, tick, day) for day, trade in trades_touch]
+    exported_cons = [_export_trade(trade, tick, day) for day, trade in trades_cons]
+    stats_touch = summarize([trade for _day, trade in trades_touch])
+    stats_cons = summarize([trade for _day, trade in trades_cons])
+
+    last_price = focus["close"] if focus else 0
+    exclude = focus["date"].isoformat() if focus else ""
+    naked_view = _naked_public(naked, last_price, tick, cfg, exclude)
+
+    prev_close = prior_chart["close"] if prior_chart else None
+    quote = None
+    if focus:
+        change = focus["close"] - prev_close if prev_close is not None else 0
+        quote = {
+            "last": price_of(focus["close"], tick),
+            "change": price_of(change, tick) if prev_close is not None else None,
+            "change_pct": round(100.0 * change / prev_close, 3) if prev_close else None,
+            "asof": _iso(focus["bars"][-1]["t"], tz),
+            "session": focus["date"].isoformat(),
+        }
+
+    contract_now = contract_on((focus["date"] if focus else now.astimezone(tz).date()), rolls)
+    upcoming = next((roll for roll in rolls if roll["date"] >= (focus["date"] if focus else now.astimezone(tz).date())), None)
+
+    intraday = None
+    if focus:
+        intraday = {
+            "date": focus["date"].isoformat(),
+            "contract": focus["contract"],
+            "mode": focus["mode"],
+            "text": focus_plan["text"] if focus_plan else "",
+            "live": bool(focus_plan and focus_plan["live"]),
+            "open": price_of(focus["open"], tick),
+            "high": price_of(focus["high"], tick),
+            "low": price_of(focus["low"], tick),
+            "close": price_of(focus["close"], tick),
+            "ib": None if not focus.get("ib") else {
+                "high": price_of(focus["ib"]["h"], tick),
+                "low": price_of(focus["ib"]["l"], tick),
+            },
+            "vwap_unweighted": focus["vwap_unweighted"],
+            "candles": candles_for(focus, 300),
+            "vwap": [
+                {"time": point["t"], "value": price_of(point["v"], tick)}
+                for point in focus["vwap"]
+            ],
+            "profile": _export_profile(focus.get("profile"), tick),
+            "tpo": _export_tpo(focus.get("tpo"), tick),
+            "prev_date": prior_chart["date"].isoformat() if prior_chart else None,
+            "prev_contract": prior_chart["contract"] if prior_chart else None,
+            "tpo_prev": _export_tpo(prior_chart.get("tpo"), tick) if prior_chart else None,
+            "profile_prev": _export_profile(prior_chart.get("profile"), tick) if prior_chart else None,
+            "prev_levels": None if not prior_chart else {
+                "poc": price_of((prior_chart.get("tpo") or {}).get("poc"), tick),
+                "vah": price_of((prior_chart.get("tpo") or {}).get("vah"), tick),
+                "val": price_of((prior_chart.get("tpo") or {}).get("val"), tick),
+                "vpoc": price_of((prior_chart.get("profile") or {}).get("poc"), tick),
+                "vah_vol": price_of((prior_chart.get("profile") or {}).get("vah"), tick),
+                "val_vol": price_of((prior_chart.get("profile") or {}).get("val"), tick),
+                "high": price_of(prior_chart["high"], tick),
+                "low": price_of(prior_chart["low"], tick),
+                "singles": [
+                    {"lo": price_of(zone["lo"], tick), "hi": price_of(zone["hi"], tick), "rows": zone["rows"]}
+                    for zone in (prior_chart.get("tpo") or {}).get("singles") or []
+                ],
+            },
+        }
+
+    weekly = {
+        "candles": aggregate(week_bars_visible, 1800, tick),
+        "prev": None if not prev_week else {
+            "label": f"S{prev_week['week'][1]}",
+            "res": prev_week["res"],
+            **(_export_profile(prev_week["profile"], tick) or {}),
+        },
+        "current": None if not current_week else {
+            "label": f"S{week_id[1]}" if week_id else "semaine",
+            "res": "5m",
+            **(_export_profile(current_week, tick) or {}),
+        },
+        "naked": naked_view,
+    }
+
+    return {
+        "generated_at": now.astimezone(tz).isoformat(),
+        "timezone": cfg["timezone"],
+        "source": {
+            "vendor": "Yahoo Finance",
+            "symbol": "6E=F",
+            "interval": "5m",
+            "n_5m": len(bars),
+            "first_5m": _iso(bars[0]["t"], tz) if bars else None,
+            "last_5m": _iso(bars[-1]["t"], tz) if bars else None,
+            "n_1h": len(raw_1h or []),
+            "n_1d": len(raw_1d or []),
+            "volume": "Volume boursier Yahoo du continu 6E=F, pas le volume filtré tick par tick d'ATAS.",
+        },
+        "contract": {
+            "name": contract_now,
+            "next_roll": upcoming["date"].isoformat() if upcoming else None,
+            "next_to": upcoming["to"] if upcoming else None,
+            "next_confirmed": bool(upcoming["confirmed"]) if upcoming else False,
+        },
+        "quote": quote,
+        "config": cfg,
+        "calendar": _calendar(rolls),
+        "sessions": [_session_row(session, tick, rolls) for session in sessions],
+        "weekly": weekly,
+        "intraday": intraday,
+        "plan": focus_plan,
+        "plans": plans,
+        "backtest": {
+            "touch": {**stats_touch, "trades": exported_touch},
+            "conservative": {**stats_cons, "trades": exported_cons},
+            "open_touch": None if not open_touch else {
+                "date": open_touch[0].isoformat(),
+                "net_usd_6e": open_touch[1]["net_usd_6e"],
+                "pnl_ticks": open_touch[1]["pnl_ticks"],
+                "setup": open_touch[1]["setup"],
+            },
+            "open_conservative": None if not open_cons else {
+                "date": open_cons[0].isoformat(),
+                "net_usd_6e": open_cons[1]["net_usd_6e"],
+                "pnl_ticks": open_cons[1]["pnl_ticks"],
+                "setup": open_cons[1]["setup"],
+            },
+            "days": days,
+            "assumptions": {
+                "touch": "Remplissage dès que la barre touche le prix limite. Stop au prix exact. Commission déduite.",
+                "conservative": (
+                    f"Entrée seulement si le prix dépasse le limite d'au moins {cfg['through_ticks']} tick. "
+                    f"Stop glissé de {cfg['stop_slippage_ticks']} tick. "
+                    f"Commission {cfg['commission_6e']} $ / côté en 6E et {cfg['commission_m6e']} $ / côté en M6E. "
+                    "Si le stop et l'objectif sont dans la même barre, le stop est touché en premier."
+                ),
+            },
+        },
+    }
+
+
+def cme_hours_paris(day):
+    """Équivalent Paris de la séance CME 17:00–16:00 Chicago, pour afficher l'écart DST."""
+    start, end = session_bounds(day, {"align_cme": True, "timezone": "Europe/Paris", "profile_session": {"start": "00:00", "end": "23:00"}})
+    tz = ZoneInfo("Europe/Paris")
+    return start.astimezone(tz).strftime("%H:%M"), end.astimezone(tz).strftime("%H:%M")
