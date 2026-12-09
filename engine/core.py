@@ -46,20 +46,21 @@ DEFAULTS = {
     "breakout_ticks": 4,
     "through_ticks": 1,
     "stop_slippage_ticks": 1,
-    "commission_6e": 2.5,
+    "commission_6e": 1.5,
     "commission_m6e": 0.6,
     "news_before_min": 15,
     "news_after_min": 30,
     "flatten_end_of_window": True,
     "naked_max": 12,
     "naked_max_distance_ticks": 1500,
+    "max_trades_per_level": 3,
     "paper_start": "2026-12-10",
-    # Règles du 11 décembre 2026. Le journal déjà figé n'est pas réécrit.
-    "rules_effective": "2026-12-11",
+    # Règles du 10 décembre 2026. Une séance déjà commencée n'est pas réécrite.
+    "rules_effective": "2026-12-10",
     "trend_enabled": True,
-    "skip_news_days": True,
-    "asian_enabled": False,
-    "asian_kind": "range",
+    "skip_news_days": False,
+    "asian_enabled": True,
+    "asian_kind": "va",
     "asian_band_sigma": 0,
     "asian_min_reward_ticks": 10,
     "asian_band_near_ticks": 10,
@@ -71,7 +72,8 @@ DEFAULTS = {
 MONTH_CODE = {3: "H", 6: "M", 9: "U", 12: "Z"}
 TPO_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-# Annonces à fort impact : la séance entière est sans trade (backtest et journal).
+# Annonces à fort impact, affichées au calendrier. Depuis le 10 décembre 2026
+# la séance n'est plus sautée : les ordres restent actifs, l'annonce est marquée.
 # Heures en Europe/Paris. 8h30 ET = 14h30 Paris quand l'écart New York–Paris est de 6 h
 # (le cas de toutes les dates NFP/CPI ci-dessous). Le FOMC à 14h00 ET tombe à 20h00
 # en hiver, et à 19h00 quand les États-Unis sont déjà à l'heure d'été et l'Europe
@@ -89,12 +91,11 @@ TPO_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 #   https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html
 #   29 oct. 2026 : https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html
 NEWS_NOTE = (
-    "Jour entier sans trade, dans le backtest et dans le journal : NFP et CPI (BLS, 8h30 ET), "
-    "décision du FOMC (Fed, 14h00 ET) et décision de la BCE (14h15 heure de Francfort), "
-    "plus les rolls et les fermetures déjà au calendrier. "
-    "La séance est sautée même si l'heure tombe après 17h30, pour que les deux livres "
-    "suivent la même règle. Sources : bls.gov/schedule, "
-    "federalreserve.gov/monetarypolicy/fomccalendars.htm, "
+    "NFP et CPI (BLS, 8h30 ET), décision du FOMC (Fed, 14h00 ET) et décision de la BCE "
+    "(14h15 heure de Francfort) restent au calendrier. Depuis le 10 décembre 2026 la séance "
+    "est tradée : l'annonce est marquée, elle ne saute plus la journée. Les fermetures "
+    "restent sans trade. Au roll, le profil de l'autre échéance n'est pas repris. "
+    "Sources : bls.gov/schedule, federalreserve.gov/monetarypolicy/fomccalendars.htm, "
     "ecb.europa.eu (calendrier du Conseil des gouverneurs et communiqué du 29 octobre 2026)."
 )
 
@@ -747,14 +748,58 @@ def _confluence(level, levels, max_dist):
     return hits[:4]
 
 
+PRIMARY_ROLE = "principale"
+PRIMARY_LABEL = "Stratégie principale"
+SECONDARY_ROLE = "secondaire"
+SECONDARY_LABEL = "Stratégie secondaire"
+
+
+def trade_cap(cfg):
+    try:
+        cap = int(cfg.get("max_trades_per_level") or 1)
+    except (TypeError, ValueError):
+        cap = 1
+    return max(1, cap)
+
+
+def _reentry_note(cfg):
+    cap = trade_cap(cfg)
+    if cap <= 1:
+        return None
+    return (
+        f"Jusqu'à {cap} trades sur ce niveau dans la journée : après un objectif ou un stop, "
+        "nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+    )
+
+
+def _mark_primary(orders):
+    for order in orders or []:
+        order.setdefault("role", PRIMARY_ROLE)
+        order.setdefault("role_label", PRIMARY_LABEL)
+    return orders
+
+
 def _with_asian(session, cfg, orders):
+    orders = list(orders or [])
+    _mark_primary(orders)
+    note = _reentry_note(cfg)
+    if note:
+        for order in orders:
+            notes = order.setdefault("notes", [])
+            if note not in notes:
+                notes.append(note)
     if not cfg.get("asian_enabled"):
         return orders
     from .strategy import asian_orders
     extra = asian_orders(session, cfg)
     if not extra:
         return orders
-    return list(orders) + extra
+    for order in extra:
+        order["role"] = SECONDARY_ROLE
+        order["role_label"] = SECONDARY_LABEL
+        if note and note not in order.get("notes", []):
+            order.setdefault("notes", []).append(note)
+    return orders + extra
 
 
 def build_orders(session, prev, cfg, weekly_levels):
@@ -923,6 +968,9 @@ def _order_notes(order, cfg):
         notes.append("Pas de confluence avec le profil de la semaine. [K]")
     if order["setup"] != "poc":
         notes.append("Filtre R:R minimum ajouté, Erwan n'en donne pas. [P]")
+    extra = _reentry_note(cfg)
+    if extra:
+        notes.append(extra)
     return notes
 
 
@@ -977,6 +1025,7 @@ def _trade_from(position, exit_tick, reason, stamp, cfg):
         "entry_t": position["entry_t"],
         "exit_t": int(stamp),
         "status": "closed",
+        "attempt": int(position.get("attempt") or 1),
     }
 
 
@@ -1090,6 +1139,7 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
     prev_close = None
     poc_done = poc is None
     last_win = None
+    cap = trade_cap(cfg)
     for bar in bars:
         if w0 <= bar["t"] < w1:
             last_win = bar
@@ -1105,12 +1155,26 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
         return "active"
 
     def finish(position, exit_tick, reason, stamp):
-        trades.append(_trade_from(position, exit_tick, reason, stamp, cfg))
+        row = dict(position)
+        attempt = int(row.get("attempt") or 1)
+        base = row.get("base_id") or row["id"]
+        row["base_id"] = base
+        row["attempt"] = attempt
+        if attempt > 1:
+            row["id"] = f"{base}#{attempt}"
+            label = row.get("label") or row.get("setup") or base
+            if "reprise" not in str(label):
+                row["label"] = f"{label} (reprise {attempt})"
+        trades.append(_trade_from(row, exit_tick, reason, stamp, cfg))
 
     def take(order, bar):
         if not hits_entry(bar, order["entry"], order["dir"], mode, through):
             return "none", None
+        attempt = int(order.get("fills") or 0) + 1
+        order["fills"] = attempt
         position = dict(order)
+        position["attempt"] = attempt
+        position["base_id"] = order.get("base_id") or order["id"]
         position["entry_t"] = bar["t"]
         if hit_sl(bar, order["dir"], order["sl"]):
             finish(position, stop_exit(order["dir"], order["sl"], mode, slip), "stop", bar["t"])
@@ -1123,6 +1187,57 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
         order["state"] = "en position"
         return "open", position
 
+    def arm_again(order, bar_t):
+        if int(order.get("fills") or 0) >= cap:
+            return False
+        order["need_recover"] = True
+        order["rearm_after"] = bar_t
+        order["state"] = "armé" if order.get("trend") else "actif"
+        return True
+
+    def rearm_poc(reason, bar_t):
+        nonlocal away, touches, poc_done
+        if poc is None or reason not in ("stop", "objectif"):
+            return False
+        if int(poc.get("fills") or 0) >= cap:
+            return False
+        poc["need_reentry"] = True
+        poc["rearm_after"] = bar_t
+        poc_done = False
+        away = False
+        touches = 0
+        poc["state"] = "en attente du retour"
+        return True
+
+    def after_level_close(order, reason, bar_t):
+        if reason in ("stop", "objectif") and arm_again(order, bar_t):
+            return
+        if reason == "fin de fenêtre":
+            order["state"] = "fin de fenêtre"
+
+    def waiting_return(order, bar):
+        """Pas de reprise dans la barre de sortie, ni tant que le prix n'est pas revenu du bon côté."""
+        if bar["t"] <= int(order.get("rearm_after") or -1):
+            return True
+        if not order.get("need_recover"):
+            return False
+        if order["dir"] > 0 and bar["l"] > order["entry"]:
+            order["need_recover"] = False
+            return True
+        if order["dir"] < 0 and bar["h"] < order["entry"]:
+            order["need_recover"] = False
+            return True
+        return True
+
+    def source_of(position):
+        base = position.get("base_id") or position["id"]
+        if poc and poc.get("id") == base:
+            return poc
+        for order in pool:
+            if order.get("id") == base:
+                return order
+        return None
+
     def flatten_now(position, bar):
         exit_tick = bar["c"] - position["dir"] * slip
         finish(position, exit_tick, "fin de fenêtre", bar["t"])
@@ -1131,21 +1246,21 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
         nonlocal away, touches, poc_done
         if poc is None or poc_done:
             return None
+        if ph == "news" or bar["t"] <= int(poc.get("rearm_after") or -1):
+            return None
         level = poc["level"]
+        trigger = 1 if poc.get("need_reentry") else 2
         if bar["l"] <= level <= bar["h"]:
             if not away:
                 return None
             touches += 1
             away = False
-            if touches != 2:
+            if touches < trigger:
                 return None
             poc_done = True
+            poc["need_reentry"] = False
             if ph != "active":
-                poc["state"] = (
-                    "manqué avant la fenêtre" if ph == "pre"
-                    else "annulé news" if ph == "news"
-                    else "expiré"
-                )
+                poc["state"] = "manqué avant la fenêtre" if ph == "pre" else "expiré"
                 return None
             if not can_fill:
                 poc["state"] = "reporté : déjà en position"
@@ -1161,9 +1276,15 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
             return {
                 **side,
                 "id": poc["id"],
+                "base_id": poc["id"],
                 "setup": "poc",
                 "label": poc["label"],
+                "family": poc.get("family") or "rotation",
+                "role": poc.get("role"),
+                "role_label": poc.get("role_label"),
                 "preplace": True,
+                "level": level,
+                "fills": int(poc.get("fills") or 0),
             }
         if bar["h"] < level - away_need or bar["l"] > level + away_need:
             away = True
@@ -1172,27 +1293,25 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
     for bar in bars:
         ph = phase_of(bar["t"])
         is_last = last_win is not None and bar["t"] == last_win["t"]
-        if ph == "news":
-            for order in resting:
-                if order["state"] == "actif":
-                    order["state"] = "annulé news"
-            for order in trend:
-                if order["state"] in ("armé", "en attente de cassure"):
-                    order["state"] = "annulé news"
-            if poc and not poc_done:
-                poc_done = True
-                poc["state"] = "annulé news"
-
         if pos is not None:
+            closed_reason = None
             if hit_sl(bar, pos["dir"], pos["sl"]):
                 finish(pos, stop_exit(pos["dir"], pos["sl"], mode, slip), "stop", bar["t"])
-                pos = None
+                closed_reason = "stop"
             elif hit_tp(bar, pos["dir"], pos["tp"]):
                 finish(pos, pos["tp"], "objectif", bar["t"])
-                pos = None
+                closed_reason = "objectif"
             elif is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
                 flatten_now(pos, bar)
+                closed_reason = "fin de fenêtre"
+            if closed_reason:
+                source = source_of(pos)
                 pos = None
+                if source is poc:
+                    if closed_reason == "fin de fenêtre" or not rearm_poc(closed_reason, bar["t"]):
+                        poc["state"] = closed_reason
+                elif source is not None:
+                    after_level_close(source, closed_reason, bar["t"])
             on_poc(bar, ph, False)
             prev_close = bar["c"]
             continue
@@ -1201,14 +1320,17 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
         if poc_order is not None and ph == "active":
             kind, pos = take(poc_order, bar)
             if poc:
-                poc["state"] = poc_order.get("state") or ("en position" if kind == "open" else poc["state"])
+                poc["fills"] = poc_order.get("fills") or poc.get("fills")
                 if kind == "closed":
-                    poc["state"] = trades[-1]["reason"] if trades else poc["state"]
+                    reason = trades[-1]["reason"] if trades else "stop"
+                    if not rearm_poc(reason, bar["t"]):
+                        poc["state"] = reason
+                    pos = None
                 elif kind == "open":
                     poc["state"] = "en position"
-                elif kind == "none":
+                else:
                     poc["state"] = "2e contact sans remplissage"
-            if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+            if kind == "open" and pos is not None and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
                 flatten_now(pos, bar)
                 pos = None
                 if poc:
@@ -1232,11 +1354,16 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
                 if _expired_morning(order, bar):
                     order["state"] = "fenêtre matin finie"
                     continue
+                if waiting_return(order, bar):
+                    continue
                 if hits_entry(bar, order["entry"], order["dir"], mode, through):
                     kind, pos = take(order, bar)
                     _cancel_group(order, pool)
                     took = True
-                    if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+                    if kind == "closed":
+                        after_level_close(order, trades[-1]["reason"] if trades else "stop", bar["t"])
+                        pos = None
+                    elif kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
                         flatten_now(pos, bar)
                         pos = None
                         order["state"] = "fin de fenêtre"
@@ -1250,6 +1377,8 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
                     if _expired_morning(order, bar):
                         order["state"] = "fenêtre matin finie"
                         continue
+                    if waiting_return(order, bar):
+                        continue
                     if hit_sl(bar, order["dir"], order["sl"]):
                         order["state"] = "invalidé"
                         continue
@@ -1258,7 +1387,10 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
                     if hits_entry(bar, order["entry"], order["dir"], mode, through):
                         kind, pos = take(order, bar)
                         _cancel_group(order, pool)
-                        if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+                        if kind == "closed":
+                            after_level_close(order, trades[-1]["reason"] if trades else "stop", bar["t"])
+                            pos = None
+                        elif kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
                             flatten_now(pos, bar)
                             pos = None
                             order["state"] = "fin de fenêtre"
@@ -1287,25 +1419,43 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
             flatten_now(pos, last_win)
             pos = None
 
+    def fills_label(order):
+        fills = int(order.get("fills") or 0)
+        if not fills:
+            return None
+        word = "prise" if fills == 1 else "prises"
+        return f"{fills} {word} / {cap}"
+
+    def last_reason(base):
+        for trade in reversed(trades):
+            if str(trade["id"]).split("#")[0] == base:
+                return trade["reason"]
+        return None
+
     for order in resting:
         if order["state"] == "actif":
-            if order.get("active_until"):
+            labeled = fills_label(order) if allow_flatten else None
+            if labeled:
+                order["state"] = labeled
+            elif order.get("active_until"):
                 order["state"] = "fenêtre matin finie"
             else:
                 order["state"] = "en attente" if not allow_flatten else "expiré"
         elif order["state"] == "en position":
-            order["state"] = trades[-1]["reason"] if trades and trades[-1]["id"] == order["id"] else order["state"]
+            order["state"] = last_reason(order["id"]) or order["state"]
     for order in trend:
         if order["state"] == "armé":
-            order["state"] = "en attente" if not allow_flatten else "pas de retest"
+            labeled = fills_label(order) if allow_flatten else None
+            order["state"] = labeled or ("en attente" if not allow_flatten else "pas de retest")
         elif order["state"] == "en attente de cassure" and allow_flatten:
             order["state"] = "pas de cassure"
         elif order["state"] == "en position":
-            order["state"] = trades[-1]["reason"] if trades and trades[-1]["id"] == order["id"] else order["state"]
-    if poc and poc["state"] == "en attente du 2e contact" and allow_flatten:
-        poc["state"] = "pas de 2e contact"
-    if poc and poc["state"] == "en position" and trades and trades[-1]["id"] == poc["id"]:
-        poc["state"] = trades[-1]["reason"]
+            order["state"] = last_reason(order["id"]) or order["state"]
+    if poc and poc["state"] in ("en attente du 2e contact", "en attente du retour") and allow_flatten:
+        labeled = fills_label(poc)
+        poc["state"] = labeled or "pas de 2e contact"
+    if poc and poc["state"] == "en position":
+        poc["state"] = last_reason(poc["id"]) or poc["state"]
 
     states = {order["id"]: order["state"] for order in resting}
     for order in trend:
@@ -1333,12 +1483,14 @@ def weekly_levels_from(profile, label_prefix):
 
 
 def same_contract_prior(ready, index, rolls):
-    day = ready[index]["date"]
-    contract = contract_on(day, rolls)
+    """Dernière séance du même contrat.
+
+    Le jour du roll ne reprend pas l'échéance d'avant. Le profil de ce jour-là
+    (nouvelle échéance) peut servir de veille au lendemain.
+    """
+    contract = contract_on(ready[index]["date"], rolls)
     for cursor in range(index - 1, -1, -1):
         prev = ready[cursor]
-        if is_roll_day(prev["date"], rolls):
-            continue
         if contract_on(prev["date"], rolls) != contract:
             return None
         if prev.get("too_short") or not (prev.get("tpo") or prev.get("profile")):
@@ -1412,16 +1564,20 @@ def summarize(trades):
     acc6 = 0.0
     accm = 0.0
     peak6 = 0.0
+    peakm = 0.0
     peak_r = 0.0
     max_dd6 = 0.0
+    max_ddm = 0.0
     max_dd_r = 0.0
     for trade in closed:
         acc_r += trade["net_r"]
         acc6 += trade["net_usd_6e"]
         accm += trade["net_usd_m6e"]
         peak6 = max(peak6, acc6)
+        peakm = max(peakm, accm)
         peak_r = max(peak_r, acc_r)
         max_dd6 = min(max_dd6, acc6 - peak6)
+        max_ddm = min(max_ddm, accm - peakm)
         max_dd_r = min(max_dd_r, acc_r - peak_r)
         equity.append({
             "t": trade["exit_t"],
@@ -1489,6 +1645,7 @@ def summarize(trades):
         "net_usd_6e": round(acc6, 2),
         "net_usd_m6e": round(accm, 2),
         "max_dd_usd_6e": round(max_dd6, 2),
+        "max_dd_usd_m6e": round(max_ddm, 2),
         "max_dd_r": round(max_dd_r, 3),
         "equity": equity,
         "by_setup": setups,
@@ -1583,6 +1740,8 @@ def _export_order(order, tick, cfg):
         "notes": order.get("notes") or [],
         "sources": ["E", "P", "K"],
         "family": order.get("family") or "rotation",
+        "role": order.get("role") or (SECONDARY_ROLE if order.get("family") == "asie" else PRIMARY_ROLE),
+        "role_label": order.get("role_label") or (SECONDARY_LABEL if order.get("family") == "asie" else PRIMARY_LABEL),
     }
     if order.get("trend"):
         view["trend"] = True
@@ -1635,6 +1794,7 @@ def _export_trade(trade, tick, day):
         "net_usd_m6e": trade["net_usd_m6e"],
         "net_r": round(trade["net_r"], 3),
         "gross_r": round(trade["gross_r"], 3),
+        "attempt": int(trade.get("attempt") or 1),
         "risk_ticks": trade["risk_ticks"],
         "entry_t": trade["entry_t"],
         "exit_t": trade["exit_t"],
@@ -1760,9 +1920,12 @@ def _trend_rule(session, prior, mode, cfg):
         "conditional": True,
         "preplace": False,
         "family": "tendance",
+        "role": PRIMARY_ROLE,
+        "role_label": PRIMARY_LABEL,
         "notes": [
             "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
             "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+            *([_reentry_note(cfg)] if _reentry_note(cfg) else []),
         ],
     }
 
@@ -1781,6 +1944,7 @@ def _legacy_book(contexts, now):
     old["trend_enabled"] = False
     old["asian_enabled"] = False
     old["skip_news_days"] = False
+    old["max_trades_per_level"] = 1
     tz = ZoneInfo(old["timezone"])
     stamp = int(now.timestamp())
     local = now.astimezone(tz)
@@ -1883,21 +2047,34 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
         if local_now.date() == session["date"] and w0 <= int(now.timestamp()) < w1:
             allow_flatten = False
 
+        news_titles = ", ".join(
+            event["title"] for event in events_on(session["date"]) if event.get("blackout")
+        )
         if session["roll"]:
-            mode, text = "roll", (
-                f"Jour de roll {session['contract']} : pas de trade, les niveaux de la veille "
-                "sont ceux de l'autre échéance. [G]"
+            mode, text, orders, ideas = build_orders(session, None, cfg, [])
+            roll = roll_on(session["date"], rolls)
+            asian_n = sum(1 for order in orders if order.get("family") == "asie")
+            text = (
+                f"Roll {roll['from']} → {roll['to']} : les niveaux d'Erwan de l'autre échéance "
+                "ne sont pas repris. "
+                + (
+                    f"Stratégie secondaire : {asian_n} ordre(s) VAH/VAL asiatique(s) du jour."
+                    if asian_n else
+                    "Pas d'ordre asiatique utilisable sur cette séance."
+                )
             )
-            orders, ideas = [], []
+            mode = "roll"
             days["roll"] += 1
+            if news_titles:
+                days["news"] += 1
+                text += f" Annonce au calendrier ({news_titles}) : la séance n'est pas sautée."
         elif session["closed_market"]:
             mode, text = "ferme", "Marché fermé : pas de trade. [G]"
             orders, ideas = [], []
             days["ferme"] += 1
-        elif cfg.get("skip_news_days", True) and is_news_skip_day(session["date"]):
-            titles = ", ".join(event["title"] for event in events_on(session["date"]) if event.get("blackout"))
+        elif cfg.get("skip_news_days", False) and is_news_skip_day(session["date"]):
             mode, text = "news", (
-                f"Annonce à fort impact ({titles}) : pas de trade sur toute la séance. [P]"
+                f"Annonce à fort impact ({news_titles}) : pas de trade sur toute la séance. [P]"
             )
             orders, ideas = [], []
             days["news"] += 1
@@ -1908,6 +2085,9 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
         else:
             mode, text, orders, ideas = build_orders(session, prior, cfg, levels)
             days[mode] = days.get(mode, 0) + 1
+            if news_titles:
+                days["news"] += 1
+                text = f"{text} Annonce au calendrier ({news_titles}) : la séance est tradée."
 
         session["mode"] = mode
         if any(order.get("preplace") or order.get("trend") for order in orders):
@@ -2003,7 +2183,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
     exported_cons = [_export_trade(trade, tick, day) for day, trade in trades_cons]
     stats_touch = summarize([trade for _day, trade in trades_touch])
     stats_cons = summarize([trade for _day, trade in trades_cons])
-    from .strategy import asian_study
+    from .strategy import asian_study, entry_comparison
 
     last_price = focus["close"] if focus else 0
     exclude = focus["date"].isoformat() if focus else ""
@@ -2129,19 +2309,22 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
             },
             "days": days,
             "warning": (
-                "Stop, fenêtre, filtre news, setup tendance et setup asiatique ont été choisis "
-                "sur ce même échantillon (une cinquantaine de séances). Ce n'est pas une validation "
-                "hors échantillon : les chiffres peuvent être trop beaux."
+                "Stop, fenêtre, reprises par niveau et choix des setups ont été faits "
+                "sur ce même échantillon. Ce n'est pas une validation hors échantillon."
             ),
             "baseline": _legacy_book(replay, now),
             "asian": asian_study(sessions, cfg, now=now),
+            "reentry": entry_comparison(replay, cfg, now=now),
             "assumptions": {
                 "touch": "Remplissage dès que la barre touche le prix limite. Stop au prix exact. Commission déduite.",
                 "conservative": (
                     f"Entrée seulement si le prix dépasse le limite d'au moins {cfg['through_ticks']} tick. "
                     f"Stop glissé de {cfg['stop_slippage_ticks']} tick. "
-                    f"Commission {cfg['commission_6e']} $ / côté en 6E et {cfg['commission_m6e']} $ / côté en M6E. "
-                    "Si le stop et l'objectif sont dans la même barre, le stop est touché en premier."
+                    f"Commission {cfg['commission_6e']} $ / côté en 6E "
+                    f"({2 * float(cfg['commission_6e']):.2f} $ l'aller-retour, 1 contrat) "
+                    f"et {cfg['commission_m6e']} $ / côté en M6E. "
+                    "Si le stop et l'objectif sont dans la même barre, le stop est touché en premier. "
+                    f"Jusqu'à {trade_cap(cfg)} trades par niveau si le prix revient après un objectif ou un stop."
                 ),
             },
         },

@@ -1,14 +1,14 @@
 """Journal papier prospectif, séparé du backtest historique.
 
 Chaque jour ouvré à partir de `paper_start` :
-- avant la fenêtre (09:00 Paris par défaut), les ordres sont figés ;
+- avant la fenêtre, les ordres sont figés ;
 - après, on ne les réécrit plus ;
 - après la fenêtre, on les simule sur les vraies barres (fill conservateur).
 
-Un jour de roll, de marché fermé, ou d'annonce du calendrier (CPI, NFP, BCE, Fed…)
-est un jour sans trade : la décision est connue avant l'ouverture, elle est
-enregistrée tout de suite. Le 10 déc. 2026 (CPI 14:30 et roll 6EZ26 → 6EH27)
-en fait partie.
+Un marché fermé est un jour sans trade, connu à l'avance. Les annonces (CPI, NFP,
+BCE, Fed) sont tradées. Au roll, les niveaux d'Erwan de l'autre échéance ne sont
+pas repris. Un gel vide posé avant l'ouverture, que les règles actuelles ne
+justifient plus, est retiré tant que la fenêtre n'a pas commencé.
 """
 
 from __future__ import annotations
@@ -24,10 +24,7 @@ from .core import (
     events_on,
     group_sessions,
     ingest,
-    is_closed_day,
-    is_roll_day,
     price_of,
-    roll_on,
     simulate,
     to_tick,
     window_bounds,
@@ -37,48 +34,24 @@ PAPER_HORIZON = date(2027, 3, 18)
 
 
 def paper_block(day, rolls):
-    """Jour sans trade connu à l'avance (roll, fermeture, annonce du calendrier)."""
-    tags = []
+    """Jour sans trade connu à l'avance : marché fermé.
+
+    Les annonces ne sautent plus la séance. Le roll n'est pas un gel vide :
+    les ordres du jour écartent seulement le profil de l'autre échéance.
+    `rolls` reste dans la signature pour les appelants.
+    """
+    del rolls
     bits = []
-    roll = roll_on(day, rolls)
-    if roll or is_roll_day(day, rolls):
-        tags.append("roll")
-        if roll:
-            bits.append(f"roll {roll['from']} → {roll['to']}")
-        else:
-            bits.append("roll de contrat")
-    closed = False
     for event in events_on(day):
         if event.get("closed"):
-            closed = True
-            bits.append(event["title"])
-        elif event.get("blackout"):
-            tags.append("news")
-            when = event.get("time")
-            bits.append(f"{event['title']}" + (f" à {when} Paris" if when else ""))
-        elif event.get("early_close"):
-            continue
-    if closed:
-        tags.append("ferme")
-    if not tags:
+            bits.append(event.get("title") or "Marché fermé")
+    if not bits:
         return None
-    ordered = []
-    for tag in tags:
-        if tag not in ordered:
-            ordered.append(tag)
-    if "roll" in ordered and "news" in ordered:
-        day_type, label = "roll+news", "Roll + news"
-    elif "roll" in ordered:
-        day_type, label = "roll", "Roll"
-    elif "ferme" in ordered:
-        day_type, label = "ferme", "Marché fermé"
-    else:
-        day_type, label = "news", "News"
     return {
-        "day_type": day_type,
-        "day_type_label": label,
+        "day_type": "ferme",
+        "day_type_label": "Marché fermé",
         "reason": "Pas de trade : " + " ; ".join(bits) + ".",
-        "reasons": ordered,
+        "reasons": ["ferme"],
     }
 
 
@@ -185,51 +158,69 @@ def _order_for_engine(order, tick):
 def _public_order(order):
     keep = (
         "id", "setup", "label", "direction", "entry", "sl", "tp", "level",
-        "conditional", "preplace", "trend", "require_vwap", "family",
+        "conditional", "preplace", "trend", "require_vwap", "family", "role", "role_label",
         "active_until", "one_group", "rr", "risk_ticks", "risk_usd_6e", "risk_usd_m6e",
         "scenarios", "confluence", "notes",
     )
     return {key: order.get(key) for key in keep if key in order or key in ("id", "setup", "label")}
 
 
+def _result_rank(row):
+    setup = str(row.get("setup") or "")
+    family = row.get("family") or ""
+    secondary = family == "asie" or setup.startswith("asian_") or row.get("role") == "secondaire"
+    return 1 if secondary else 0
+
+
 def _results_from_sim(orders, trades, states, tick):
-    by_id = {trade["id"]: trade for trade in trades}
+    bases = {order["id"] for order in orders}
     rows = []
+    seen = set()
+    for trade in trades:
+        base = str(trade["id"]).split("#")[0]
+        if base not in bases:
+            continue
+        seen.add(base)
+        rows.append({
+            "id": trade["id"],
+            "setup": trade.get("setup"),
+            "label": trade.get("label"),
+            "family": trade.get("family"),
+            "role": "secondaire" if str(trade.get("setup") or "").startswith("asian_") or trade.get("family") == "asie" else "principale",
+            "attempt": int(trade.get("attempt") or 1),
+            "direction": "ACHAT" if trade["dir"] == 1 else "VENTE",
+            "filled": True,
+            "state": trade["reason"],
+            "ticks": trade["pnl_ticks"],
+            "usd_6e": trade["net_usd_6e"],
+            "usd_m6e": trade["net_usd_m6e"],
+            "entry": price_of(trade["entry"], tick),
+            "exit": price_of(trade["exit"], tick),
+            "sl": price_of(trade["sl"], tick),
+            "tp": price_of(trade["tp"], tick),
+        })
     for order in orders:
-        trade = by_id.get(order["id"])
-        state = (states or {}).get(order["id"])
-        if trade:
-            rows.append({
-                "id": order["id"],
-                "setup": order.get("setup"),
-                "label": order.get("label"),
-                "direction": "ACHAT" if trade["dir"] == 1 else "VENTE",
-                "filled": True,
-                "state": trade["reason"],
-                "ticks": trade["pnl_ticks"],
-                "usd_6e": trade["net_usd_6e"],
-                "usd_m6e": trade["net_usd_m6e"],
-                "entry": price_of(trade["entry"], tick),
-                "exit": price_of(trade["exit"], tick),
-                "sl": price_of(trade["sl"], tick),
-                "tp": price_of(trade["tp"], tick),
-            })
-        else:
-            rows.append({
-                "id": order["id"],
-                "setup": order.get("setup"),
-                "label": order.get("label"),
-                "direction": order.get("direction"),
-                "filled": False,
-                "state": state or "non exécuté",
-                "ticks": 0,
-                "usd_6e": 0.0,
-                "usd_m6e": 0.0,
-                "entry": order.get("entry"),
-                "exit": None,
-                "sl": order.get("sl"),
-                "tp": order.get("tp"),
-            })
+        if order["id"] in seen:
+            continue
+        rows.append({
+            "id": order["id"],
+            "setup": order.get("setup"),
+            "label": order.get("label"),
+            "family": order.get("family"),
+            "role": order.get("role") or ("secondaire" if order.get("family") == "asie" else "principale"),
+            "attempt": 0,
+            "direction": order.get("direction"),
+            "filled": False,
+            "state": (states or {}).get(order["id"]) or "non exécuté",
+            "ticks": 0,
+            "usd_6e": 0.0,
+            "usd_m6e": 0.0,
+            "entry": order.get("entry"),
+            "exit": None,
+            "sl": order.get("sl"),
+            "tp": order.get("tp"),
+        })
+    rows.sort(key=_result_rank)
     return rows
 
 
@@ -301,7 +292,11 @@ def _freeze_from_plan(day, plan, now):
         orders = [_public_order(order) for order in raw if order.get("preplace")]
         rule = plan.get("trend_rule")
         if rule:
+            rule = dict(rule)
+            rule.setdefault("role", "principale")
+            rule.setdefault("role_label", "Stratégie principale")
             orders = [rule] + orders
+        orders.sort(key=_result_rank)
     no_trade = len(orders) == 0
     doc = _base(
         day, now, mode, MODE_LABEL.get(mode, mode),
@@ -358,20 +353,43 @@ def _asian_ready(now, cfg):
 
 
 def _rules_note(cfg):
-    effective = str(cfg.get("rules_effective") or "2026-12-11")
+    effective = str(cfg.get("rules_effective") or "2026-12-10")
     window = cfg.get("trading_window") or {}
-    asian = (
-        " Le setup asiatique (plus haut / plus bas 01:00–08:00, un trade) est dans les ordres du jour."
-        if cfg.get("asian_enabled")
-        else " Le setup asiatique a été testé et n'est pas dans les ordres du jour."
-    )
+    cap = int(cfg.get("max_trades_per_level") or 1)
+    per_side = float(cfg.get("commission_6e") or 1.5)
+    rt = round(2 * per_side, 2)
+    rt_txt = str(int(rt)) if rt == int(rt) else str(rt).replace(".", ",")
+    side_txt = str(int(per_side)) if per_side == int(per_side) else str(per_side).replace(".", ",")
     return (
-        f"À partir du {effective} : fenêtre {window.get('start', '10:00')}–{window.get('end', '17:30')}, "
-        f"stop plancher {cfg.get('min_stop_ticks')} ticks, jours NFP, CPI, FOMC et BCE sautés en entier, "
-        "setup tendance conditionnel (si cassure confirmée + retest du LVN côté VWAP)."
-        + asian
-        + " Les jours déjà figés ne sont pas réécrits."
+        f"À partir du {effective} : frais {rt_txt} $ l'aller-retour sur 1 contrat 6E "
+        f"({side_txt} $ par côté). Stratégie principale : règles d'Erwan "
+        f"(stop plancher {cfg.get('min_stop_ticks')} ticks, fenêtre "
+        f"{window.get('start', '10:00')}–{window.get('end', '17:30')}, rotation et retest LVN). "
+        "Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. "
+        f"Jusqu'à {cap} trades par niveau et par jour, une seule position ouverte à la fois. "
+        "Les jours de news (NFP, CPI, FOMC, BCE) sont tradés. Au roll, le profil de l'autre échéance n'est pas repris. "
+        "Les séances déjà commencées ne sont pas réécrites."
     )
+
+
+def _purge_stale_freezes(daily_dir, now, cfg, rolls):
+    """Retire un gel vide d'avant l'ouverture si les règles actuelles ne le justifient plus."""
+    now_ts = int(now.timestamp())
+    for path in list(Path(daily_dir).glob("*.json")):
+        try:
+            day = date.fromisoformat(path.stem)
+        except ValueError:
+            continue
+        existing = _load(path)
+        if not existing or not existing.get("no_trade") or existing.get("orders"):
+            continue
+        w0, _w1 = window_bounds(day, cfg)
+        if now_ts >= w0:
+            continue
+        block = paper_block(day, rolls)
+        if block and existing.get("day_type") == block.get("day_type"):
+            continue
+        path.unlink()
 
 
 def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=None):
@@ -390,6 +408,7 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
     daily_dir = Path(daily_dir or root / "data" / "daily")
     journal_path = Path(journal_path or root / "data" / "journal.json")
     daily_dir.mkdir(parents=True, exist_ok=True)
+    _purge_stale_freezes(daily_dir, now, cfg, rolls)
 
     tick_bars = ingest(raw_bars, tick)
     bars_by_date = {session["date"]: session["bars"] for session in group_sessions(tick_bars, cfg)}
@@ -424,7 +443,7 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
             doc = _missed(day, now, None)
         else:
             continue
-        effective = str(cfg.get("rules_effective") or "2026-12-11")
+        effective = str(cfg.get("rules_effective") or "2026-12-10")
         if not (existing and existing.get("orders_frozen")) and day.isoformat() >= effective:
             doc["rules_from"] = effective
 
@@ -459,6 +478,9 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
                             "id": trade["id"],
                             "setup": trade.get("setup"),
                             "label": trade.get("label"),
+                            "family": trade.get("family") or "tendance",
+                            "role": "principale",
+                            "attempt": int(trade.get("attempt") or 1),
                             "direction": "ACHAT" if trade["dir"] == 1 else "VENTE",
                             "filled": True,
                             "state": trade["reason"],
@@ -487,7 +509,7 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
                         "sl": None,
                         "tp": None,
                     })
-                doc["results"] = trend_rows + doc["results"]
+                doc["results"] = sorted(trend_rows + doc["results"], key=_result_rank)
             doc["daily"] = _totals(doc["results"])
             if _bars_cover(bars_by_date.get(day) or [], window[1]) or now_ts >= window[1] + 30 * 60:
                 doc["results_locked"] = True
@@ -523,7 +545,7 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
         "fill": "conservative",
         "separate_from_backtest": True,
         "rules_change": {
-            "date": str(cfg.get("rules_effective") or "2026-12-11"),
+            "date": str(cfg.get("rules_effective") or "2026-12-10"),
             "note": _rules_note(cfg),
         },
         "note": (

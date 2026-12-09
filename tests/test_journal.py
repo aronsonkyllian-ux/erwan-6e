@@ -25,55 +25,44 @@ def _cfg():
 
 
 class CalendarBlockTests(unittest.TestCase):
-    def test_dec_10_is_roll_and_cpi(self):
+    def test_news_and_roll_do_not_block_the_session(self):
         block = paper_block(__import__("datetime").date(2026, 12, 10), build_rolls())
-        self.assertIsNotNone(block)
-        self.assertEqual(block["day_type"], "roll+news")
-        self.assertIn("roll", block["reasons"])
-        self.assertIn("news", block["reasons"])
-        self.assertIn("6EZ26", block["reason"])
-        self.assertIn("6EH27", block["reason"])
-        self.assertIn("CPI", block["reason"])
-        self.assertIn("14:30", block["reason"])
+        self.assertIsNone(block)
+        closed = paper_block(__import__("datetime").date(2026, 12, 25), build_rolls())
+        self.assertEqual(closed["day_type"], "ferme")
+        self.assertIn("fermé", closed["reason"].lower())
 
 
 class JournalTests(unittest.TestCase):
-    def test_dec_10_is_recorded_before_the_session(self):
+    def test_stale_no_trade_before_the_open_is_dropped(self):
         cfg = _cfg()
         now = datetime(2026, 12, 9, 19, 15, tzinfo=timezone.utc)  # 20:15 Paris
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            daily = root / "daily"
+            daily.mkdir()
+            stale = {
+                "date": "2026-12-10", "no_trade": True, "orders_frozen": True, "orders": [],
+                "day_type": "roll+news", "reason": "Pas de trade : CPI.", "results_locked": True,
+            }
+            (daily / "2026-12-10.json").write_text(json.dumps(stale), encoding="utf-8")
             journal = update_journal(
                 {"plans": []}, [], cfg, now=now,
-                daily_dir=root / "daily", journal_path=root / "journal.json",
+                daily_dir=daily, journal_path=root / "journal.json",
             )
-            row = next(day for day in journal["days"] if day["date"] == "2026-12-10")
-            self.assertTrue(row["no_trade"])
-            self.assertEqual(row["phase"], "sans_trade")
-            self.assertEqual(row["orders"], [])
-            self.assertEqual(row["daily"]["usd_6e"], 0)
-            self.assertIn("CPI", row["reason"])
-            self.assertIn("6EH27", row["reason"])
-            saved = json.loads((root / "daily" / "2026-12-10.json").read_text())
-            self.assertTrue(saved["orders_frozen"])
-            self.assertTrue(saved["separate_from_backtest"])
-            # Un second passage ne change pas le gel.
-            frozen_at = saved["frozen_at"]
-            update_journal(
-                {"plans": [{"date": "2026-12-10", "mode": "rotation", "text": "ne doit pas remplacer", "orders": [
-                    {"id": "x", "setup": "val", "label": "VAL", "direction": "ACHAT", "entry": 1.1, "sl": 1.09, "tp": 1.12, "preplace": True}
-                ]}]},
-                [], cfg, now=now, daily_dir=root / "daily", journal_path=root / "journal.json",
-            )
-            again = json.loads((root / "daily" / "2026-12-10.json").read_text())
-            self.assertEqual(again["frozen_at"], frozen_at)
-            self.assertEqual(again["orders"], [])
-            self.assertIn("CPI", again["reason"])
+            self.assertFalse((daily / "2026-12-10.json").exists())
+            self.assertFalse(any(day["date"] == "2026-12-10" for day in journal["days"]))
+            closed = next(day for day in journal["days"] if day["date"] == "2026-12-25")
+            self.assertTrue(closed["no_trade"])
+            self.assertEqual(journal["rules_change"]["date"], "2026-12-10")
+            self.assertIn("stratégie principale", journal["rules_change"]["note"].lower())
+            self.assertIn("3", journal["rules_change"]["note"])
+            self.assertIn("news", journal["rules_change"]["note"].lower())
 
     def test_orders_freeze_before_the_window_and_do_not_change(self):
         cfg = _cfg()
-        # 11 déc. 2026 07:30 Paris = 06:30 UTC, avant 09:00.
-        now = datetime(2026, 12, 11, 6, 30, tzinfo=timezone.utc)
+        # 11 déc. 2026 08:30 Paris = 07:30 UTC : profil asiatique clos, avant 09:00.
+        now = datetime(2026, 12, 11, 7, 30, tzinfo=timezone.utc)
         order = {
             "id": "val-1", "setup": "val", "label": "VAL veille", "direction": "ACHAT",
             "entry": 1.10, "sl": 1.0996, "tp": 1.1010, "level": 1.09995,
@@ -124,7 +113,7 @@ class JournalTests(unittest.TestCase):
         cfg["commission_6e"] = 2.5
         cfg["commission_m6e"] = 0.6
         # Fenêtre 09:00–11:00 Paris = 08:00–10:00 UTC.
-        freeze_now = datetime(2026, 12, 11, 6, 30, tzinfo=timezone.utc)
+        freeze_now = datetime(2026, 12, 11, 7, 30, tzinfo=timezone.utc)
         order = {
             "id": "val-1", "setup": "val", "label": "VAL veille", "direction": "ACHAT",
             "entry": 1.10000, "sl": 1.09960, "tp": 1.10100, "level": 1.09995,
@@ -159,7 +148,7 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(row["cumulative"]["usd_6e"], row["daily"]["usd_6e"])
             self.assertTrue(journal["separate_from_backtest"])
             self.assertIn("rules_change", journal)
-            self.assertEqual(journal["rules_change"]["date"], "2026-12-11")
+            self.assertEqual(journal["rules_change"]["date"], "2026-12-10")
             # Un gel déjà écrit garde sa fenêtre même si la config change.
             cfg["trading_window"] = {"start": "10:00", "end": "16:00"}
             update_journal({"plans": [plan]}, bars, cfg, now=settle_now, daily_dir=root / "daily", journal_path=root / "journal.json")
