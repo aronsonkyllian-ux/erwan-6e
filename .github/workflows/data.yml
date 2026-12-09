@@ -3,7 +3,7 @@ name: Données 6E
 on:
   schedule:
     # Toutes les 15 min, lundi–vendredi (UTC). Le gel des ordres a lieu
-    # avant 09:00 Paris ; le règlement, après 17:30.
+    # avant 10:00 Paris ; le règlement, après 17:30.
     - cron: "*/15 * * * 1-5"
     # Dimanche soir UTC : réouverture Globex (lundi 00:00 Paris en hiver).
     - cron: "*/15 21-23 * * 0"

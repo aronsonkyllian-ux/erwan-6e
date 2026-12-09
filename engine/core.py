@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = {
     "timezone": "Europe/Paris",
     "profile_session": {"start": "00:00", "end": "23:00"},
-    "trading_window": {"start": "09:00", "end": "17:30"},
+    "trading_window": {"start": "10:00", "end": "17:30"},
     "align_cme": False,
     "tpo_minutes": 30,
     "ib_minutes": 60,
@@ -35,7 +35,7 @@ DEFAULTS = {
     "ignore_tail_singles": False,
     "entry_ticks_ahead": 1,
     "tp_ticks_before": 2,
-    "min_stop_ticks": 8,
+    "min_stop_ticks": 20,
     "max_stop_ticks": 100,
     "max_target_ticks": 120,
     "min_rr": 1.0,
@@ -54,25 +54,77 @@ DEFAULTS = {
     "naked_max": 12,
     "naked_max_distance_ticks": 1500,
     "paper_start": "2026-12-10",
+    # Règles du 11 décembre 2026. Le journal déjà figé n'est pas réécrit.
+    "rules_effective": "2026-12-11",
+    "trend_enabled": True,
+    "skip_news_days": True,
+    "asian_enabled": False,
+    "asian_kind": "range",
+    "asian_band_sigma": 0,
+    "asian_min_reward_ticks": 10,
+    "asian_band_near_ticks": 10,
+    "asian_disqualify_early_touch": False,
+    "asian_session": {"start": "01:00", "end": "08:00"},
+    "asian_entry": {"start": "10:00", "end": "12:00"},
 }
 
 MONTH_CODE = {3: "H", 6: "M", 9: "U", 12: "Z"}
 TPO_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-# Annonces du guide. blackout = filtre [P] (pas d'ordre laissé autour de l'heure).
+# Annonces à fort impact : la séance entière est sans trade (backtest et journal).
+# Heures en Europe/Paris. 8h30 ET = 14h30 Paris quand l'écart New York–Paris est de 6 h
+# (le cas de toutes les dates NFP/CPI ci-dessous). Le FOMC à 14h00 ET tombe à 20h00
+# en hiver, et à 19h00 quand les États-Unis sont déjà à l'heure d'été et l'Europe
+# encore à l'heure d'hiver (28 oct. 2026, 17 mars 2027).
+#
+# Sources, relevées le 9 décembre 2026 :
+# - NFP : BLS, Employment Situation, https://www.bls.gov/schedule/news_release/empsit.htm
+#   et le calendrier 2026 https://www.bls.gov/schedule/2026/home.htm
+# - CPI : BLS, https://www.bls.gov/schedule/news_release/cpi.htm
+#   et https://www.bls.gov/schedule/2026/home.htm (CPI du 14 oct. 2026, 8h30 ET)
+# - FOMC : https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+#   communiqué à 14h00 ET, conférence à 14h30 ET
+#   (calendrier 2026 annoncé le 9 août 2024 ; calendrier 2027 révisé le 12 nov. 2026)
+# - BCE : décision 14h15, conférence 14h45, heure de Francfort
+#   https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html
+#   29 oct. 2026 : https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html
+NEWS_NOTE = (
+    "Jour entier sans trade, dans le backtest et dans le journal : NFP et CPI (BLS, 8h30 ET), "
+    "décision du FOMC (Fed, 14h00 ET) et décision de la BCE (14h15 heure de Francfort), "
+    "plus les rolls et les fermetures déjà au calendrier. "
+    "La séance est sautée même si l'heure tombe après 17h30, pour que les deux livres "
+    "suivent la même règle. Sources : bls.gov/schedule, "
+    "federalreserve.gov/monetarypolicy/fomccalendars.htm, "
+    "ecb.europa.eu (calendrier du Conseil des gouverneurs et communiqué du 29 octobre 2026)."
+)
+
 NEWS = [
-    {"date": "2026-12-10", "time": "14:30", "title": "CPI US (novembre)", "blackout": True, "tag": "P", "kind": "news"},
-    {"date": "2026-12-14", "time": "16:16", "title": "Dernier jour de cotation 6EZ26", "blackout": False, "tag": "G", "kind": "news"},
-    {"date": "2026-12-17", "time": "14:15", "end": "14:45", "title": "BCE — décision et conférence", "blackout": True, "tag": "P", "kind": "news"},
-    {"date": "2026-12-24", "time": "19:45", "title": "Clôture anticipée FX", "early_close": "19:45", "blackout": False, "tag": "G", "kind": "news"},
-    {"date": "2026-12-25", "title": "Marché fermé", "closed": True, "tag": "G", "kind": "news"},
-    {"date": "2026-12-31", "title": "Pas de séance du soir", "early_close": "23:00", "blackout": False, "tag": "G", "kind": "news"},
-    {"date": "2027-01-01", "title": "Marché fermé", "closed": True, "tag": "G", "kind": "news"},
-    {"date": "2027-01-06", "time": "15:00", "title": "Inflation zone euro (flash)", "blackout": True, "tag": "G", "kind": "news"},
-    {"date": "2027-01-08", "time": "14:30", "title": "NFP (décembre)", "blackout": True, "tag": "P", "kind": "news"},
-    {"date": "2027-01-13", "time": "14:30", "title": "CPI US (décembre)", "blackout": True, "tag": "P", "kind": "news"},
-    {"date": "2027-01-27", "time": "20:00", "title": "Fed — FOMC", "blackout": True, "tag": "P", "kind": "news"},
-    {"date": "2027-02-04", "time": "14:15", "end": "14:45", "title": "BCE", "blackout": True, "tag": "P", "kind": "news"},
+    {"date": "2026-10-02", "time": "14:30", "title": "NFP (septembre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2026-10-14", "time": "14:30", "title": "CPI US (septembre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2026-10-28", "time": "19:00", "end": "19:30", "title": "Fed — FOMC", "blackout": True, "tag": "P", "kind": "news", "source": "Fed"},
+    {"date": "2026-10-29", "time": "14:15", "end": "14:45", "title": "BCE — décision et conférence", "blackout": True, "tag": "P", "kind": "news", "source": "BCE"},
+    {"date": "2026-11-06", "time": "14:30", "title": "NFP (octobre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2026-11-10", "time": "14:30", "title": "CPI US (octobre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2026-12-04", "time": "14:30", "title": "NFP (novembre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2026-12-09", "time": "20:00", "end": "20:30", "title": "Fed — FOMC", "blackout": True, "tag": "P", "kind": "news", "source": "Fed"},
+    {"date": "2026-12-10", "time": "14:30", "title": "CPI US (novembre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2026-12-14", "time": "16:16", "title": "Dernier jour de cotation 6EZ26", "blackout": False, "tag": "G", "kind": "news", "source": "CME"},
+    {"date": "2026-12-17", "time": "14:15", "end": "14:45", "title": "BCE — décision et conférence", "blackout": True, "tag": "P", "kind": "news", "source": "BCE"},
+    {"date": "2026-12-24", "time": "19:45", "title": "Clôture anticipée FX", "early_close": "19:45", "blackout": False, "tag": "G", "kind": "news", "source": "CME"},
+    {"date": "2026-12-25", "title": "Marché fermé", "closed": True, "tag": "G", "kind": "news", "source": "CME"},
+    {"date": "2026-12-31", "title": "Pas de séance du soir", "early_close": "23:00", "blackout": False, "tag": "G", "kind": "news", "source": "CME"},
+    {"date": "2027-01-01", "title": "Marché fermé", "closed": True, "tag": "G", "kind": "news", "source": "CME"},
+    {"date": "2027-01-06", "time": "15:00", "title": "Inflation zone euro (flash)", "blackout": True, "tag": "G", "kind": "news", "source": "Eurostat"},
+    {"date": "2027-01-08", "time": "14:30", "title": "NFP (décembre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2027-01-13", "time": "14:30", "title": "CPI US (décembre)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2027-01-27", "time": "20:00", "end": "20:30", "title": "Fed — FOMC", "blackout": True, "tag": "P", "kind": "news", "source": "Fed"},
+    {"date": "2027-02-04", "time": "14:15", "end": "14:45", "title": "BCE — décision et conférence", "blackout": True, "tag": "P", "kind": "news", "source": "BCE"},
+    {"date": "2027-02-05", "time": "14:30", "title": "NFP (janvier)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2027-02-11", "time": "14:30", "title": "CPI US (janvier)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2027-03-05", "time": "14:30", "title": "NFP (février)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2027-03-10", "time": "14:30", "title": "CPI US (février)", "blackout": True, "tag": "P", "kind": "news", "source": "BLS"},
+    {"date": "2027-03-17", "time": "19:00", "end": "19:30", "title": "Fed — FOMC", "blackout": True, "tag": "P", "kind": "news", "source": "Fed"},
+    {"date": "2027-03-18", "time": "14:15", "end": "14:45", "title": "BCE — décision et conférence", "blackout": True, "tag": "P", "kind": "news", "source": "BCE"},
 ]
 
 
@@ -557,12 +609,14 @@ def classify_mode(open_tick, prev):
         side = "au-dessus" if open_tick > prev["high"] else "en dessous"
         return (
             "desequilibre",
-            f"Ouverture {side} du range de la veille : marché déséquilibré. "
-            "Erwan ne pose pas d'ordre à l'avance. [E]",
+            f"Ouverture {side} du range et hors value area : pas d'ordre à l'avance. "
+            "Conditionnel — si cassure confirmée + retest du LVN côté VWAP. [E]",
         )
     return (
         "indefini",
-        "Ouverture dans le range de la veille mais hors value area : cas non tranché par Erwan, pas d'ordre. [E]",
+        "Ouverture dans le range mais hors value area : setup tendance, "
+        "retest du LVN dans le sens de la cassure, seulement côté VWAP. "
+        "Pas d'ordre posé à l'avance. [E]",
     )
 
 
@@ -693,20 +747,32 @@ def _confluence(level, levels, max_dist):
     return hits[:4]
 
 
+def _with_asian(session, cfg, orders):
+    if not cfg.get("asian_enabled"):
+        return orders
+    from .strategy import asian_orders
+    extra = asian_orders(session, cfg)
+    if not extra:
+        return orders
+    return list(orders) + extra
+
+
 def build_orders(session, prev, cfg, weekly_levels):
-    """Ordres pré-placés du jour. Le mode déséquilibré ne renvoie que des pistes non posées."""
+    """Ordres du jour. La tendance est conditionnelle (pas pré-placée)."""
     mode, text = classify_mode(session["open"], prev)
     if mode != "rotation" or prev is None:
-        ideas = []
-        if mode == "desequilibre" and prev is not None:
-            direction = 1 if session["open"] > prev["high"] else -1
-            ideas = trend_ideas(session, prev, direction, cfg)
-        return mode, text, [], ideas
+        orders = []
+        if mode in ("desequilibre", "indefini") and prev is not None and cfg.get("trend_enabled", True):
+            from .strategy import trend_orders
+            orders = trend_orders(session, prev, cfg, weekly_levels)
+        orders = _with_asian(session, cfg, orders)
+        return mode, text, orders, []
 
     ref = prev.get("tpo") or prev.get("profile")
     profile = prev.get("profile")
     if not ref or not profile:
-        return "sans_veille", "Profil de veille incomplet.", [], []
+        orders = _with_asian(session, cfg, [])
+        return "sans_veille", "Profil de veille incomplet.", orders, []
 
     ahead = int(cfg["entry_ticks_ahead"])
     candidates = []
@@ -734,11 +800,12 @@ def build_orders(session, prev, cfg, weekly_levels):
             "label": "Single print veille",
             "rank": 0 if outside else 1,
             "rows": zone["rows"],
-            "preplace": True,
-            "conditional": False,
-            "confluence": hits,
-            "zone": zone,
-        })
+        "preplace": True,
+        "conditional": False,
+        "family": "rotation",
+        "confluence": hits,
+        "zone": zone,
+    })
 
     poc_order = _poc_order(ref, profile, cfg, weekly_levels)
     if poc_order:
@@ -763,6 +830,7 @@ def build_orders(session, prev, cfg, weekly_levels):
                 "rows": 0,
                 "preplace": True,
                 "conditional": False,
+                "family": "rotation",
                 "confluence": hits,
             })
 
@@ -782,6 +850,7 @@ def build_orders(session, prev, cfg, weekly_levels):
         chosen.append(order)
     for order in chosen:
         order["notes"] = _order_notes(order, cfg)
+    chosen = _with_asian(session, cfg, chosen)
     return mode, text, chosen, []
 
 
@@ -805,6 +874,7 @@ def _poc_order(ref, profile, cfg, weekly_levels):
         "rows": 0,
         "preplace": True,
         "conditional": True,
+        "family": "rotation",
         "level": int(ref["poc"]),
         "dir": 0,
         "entry": None,
@@ -856,44 +926,6 @@ def _order_notes(order, cfg):
     return notes
 
 
-def trend_ideas(session, prev, direction, cfg):
-    """Pistes LVN dans le sens du VWAP. Jamais posées, jamais backtestées. [E]"""
-    profile = session.get("profile")
-    ref = (prev.get("tpo") or prev.get("profile")) if prev else None
-    if not profile or not ref:
-        return []
-    vwap = session.get("last_vwap")
-    close = session["close"]
-    ideas = []
-    for node in profile.get("lvn") or []:
-        level = int(node["p"])
-        entry = level + direction * int(cfg["entry_ticks_ahead"])
-        if direction > 0 and not (vwap is not None and close > vwap and entry > vwap):
-            continue
-        if direction < 0 and not (vwap is not None and close < vwap and entry < vwap):
-            continue
-        if not any((bar["c"] - level) * direction >= int(cfg["breakout_ticks"]) for bar in session["bars"]):
-            continue
-        bracket = _bracket(direction, entry, level, profile, ref, cfg)
-        if not bracket:
-            continue
-        ideas.append({
-            **bracket,
-            "id": f"lvn-{level}-{direction}",
-            "setup": "lvn",
-            "label": "Retour LVN (piste, non posée)",
-            "preplace": False,
-            "conditional": False,
-            "confluence": [],
-            "notes": [
-                "Tendance : retour sur le LVN dans le sens du VWAP, stop derrière le HVN. [E]",
-                "Erwan ne pose pas cet ordre à l'avance sur une journée déséquilibrée. Hors backtest. [E]",
-            ],
-        })
-    ideas.sort(key=lambda order: abs(order["entry"] - close))
-    return ideas[:3]
-
-
 def hits_entry(bar, entry, direction, mode, through):
     if direction > 0:
         limit = entry if mode == "touch" else entry - through
@@ -928,6 +960,7 @@ def _trade_from(position, exit_tick, reason, stamp, cfg):
     return {
         "id": position["id"],
         "setup": position["setup"],
+        "family": position.get("family") or ("tendance" if position.get("trend") else "rotation"),
         "label": position.get("label") or position["setup"],
         "dir": position["dir"],
         "entry": position["entry"],
@@ -947,20 +980,106 @@ def _trade_from(position, exit_tick, reason, stamp, cfg):
     }
 
 
+def _vwap_series(bars):
+    """VWAP cumulé à la clôture de chaque barre. None si la série est vide."""
+    num = 0.0
+    den = 0.0
+    series = []
+    for bar in bars:
+        typical = (bar["h"] + bar["l"] + bar["c"]) / 3.0
+        weight = bar["v"] if bar["v"] and bar["v"] > 0 else 1.0
+        num += typical * weight
+        den += weight
+        series.append(num / den if den else None)
+    return series
+
+
+def _vwap_allows(order, prev_vwap, prev_close):
+    if not order.get("require_vwap"):
+        return True
+    if prev_vwap is None or prev_close is None:
+        return False
+    direction = order["dir"]
+    if (prev_close - prev_vwap) * direction <= 0:
+        return False
+    if (order["entry"] - prev_vwap) * direction <= 0:
+        return False
+    return True
+
+
+def _prepare_trend(orders, bars, cfg):
+    """Arme chaque ordre tendance à la première clôture qui confirme, sans remplir cette barre.
+
+    Un stop touché avant cette clôture invalide le niveau. Le VWAP utilisé est celui
+    de la clôture (barres déjà connues, y compris celle qui confirme).
+    """
+    if not orders:
+        return {}
+    breakout = int(cfg["breakout_ticks"])
+    series = _vwap_series(bars)
+    before = {}
+    previous = None
+    for bar, value in zip(bars, series):
+        before[bar["t"]] = previous
+        previous = value
+    for order in orders:
+        if order.get("arm_t") is not None:
+            # Déjà armé par le scan causal : ne pas rejouer les barres d'avant.
+            order["state"] = "armé"
+            continue
+        order["state"] = "en attente de cassure"
+        order["arm_t"] = None
+        for bar, value in zip(bars, series):
+            if hit_sl(bar, order["dir"], order["sl"]):
+                order["state"] = "invalidé"
+                break
+            direction = order["dir"]
+            if (bar["c"] - order["level"]) * direction < breakout:
+                continue
+            if order.get("require_vwap"):
+                if value is None or (bar["c"] - value) * direction <= 0:
+                    continue
+                if (order["entry"] - value) * direction <= 0:
+                    continue
+            order["state"] = "armé"
+            order["arm_t"] = bar["t"]
+            break
+    return before
+
+
+def _cancel_group(order, pool):
+    group = order.get("one_group")
+    if not group:
+        return
+    for other in pool:
+        if other is order or other.get("one_group") != group:
+            continue
+        if other.get("state") in ("actif", "armé", "en attente de cassure"):
+            other["state"] = "annulé : un trade déjà pris"
+
+
+def _expired_morning(order, bar):
+    until = order.get("active_until")
+    return until is not None and bar["t"] >= until
+
+
 def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
     """Backtest d'une séance. SL prioritaire si SL et TP sont dans la même barre."""
     w0, w1 = window
     through = int(cfg["through_ticks"]) if mode == "conservative" else 0
     slip = int(cfg["stop_slippage_ticks"]) if mode == "conservative" else 0
     away_need = int(cfg["poc_away_ticks"])
-    resting = [copy.deepcopy(order) for order in orders if order.get("preplace") and not order.get("conditional")]
+    resting = [copy.deepcopy(order) for order in orders if order.get("preplace") and not order.get("conditional") and not order.get("trend")]
+    trend = [copy.deepcopy(order) for order in orders if order.get("trend")]
     poc = None
     for order in orders:
-        if order.get("preplace") and order.get("conditional"):
+        if order.get("preplace") and order.get("conditional") and not order.get("trend"):
             poc = copy.deepcopy(order)
             break
     for order in resting:
         order["state"] = "actif"
+    vwap_before = _prepare_trend(trend, bars, cfg)
+    pool = resting + trend
     if poc:
         poc["state"] = "en attente du 2e contact"
 
@@ -1057,6 +1176,9 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
             for order in resting:
                 if order["state"] == "actif":
                     order["state"] = "annulé news"
+            for order in trend:
+                if order["state"] in ("armé", "en attente de cassure"):
+                    order["state"] = "annulé news"
             if poc and not poc_done:
                 poc_done = True
                 poc["state"] = "annulé news"
@@ -1094,16 +1216,26 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
             prev_close = bar["c"]
             continue
 
+        prev_vwap = vwap_before.get(bar["t"])
         if ph == "pre":
             for order in resting:
                 if order["state"] == "actif" and hit_sl(bar, order["dir"], order["sl"]):
                     order["state"] = "invalidé avant la fenêtre"
+            for order in trend:
+                if order["state"] == "armé" and bar["t"] > (order.get("arm_t") or 0) and hit_sl(bar, order["dir"], order["sl"]):
+                    order["state"] = "invalidé avant la fenêtre"
         elif ph == "active":
+            took = False
             for order in resting:
                 if order["state"] != "actif":
                     continue
+                if _expired_morning(order, bar):
+                    order["state"] = "fenêtre matin finie"
+                    continue
                 if hits_entry(bar, order["entry"], order["dir"], mode, through):
                     kind, pos = take(order, bar)
+                    _cancel_group(order, pool)
+                    took = True
                     if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
                         flatten_now(pos, bar)
                         pos = None
@@ -1111,6 +1243,26 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
                     break
                 if hit_sl(bar, order["dir"], order["sl"]):
                     order["state"] = "invalidé"
+            if pos is None and not took:
+                for order in trend:
+                    if order["state"] != "armé" or bar["t"] <= (order.get("arm_t") or 0):
+                        continue
+                    if _expired_morning(order, bar):
+                        order["state"] = "fenêtre matin finie"
+                        continue
+                    if hit_sl(bar, order["dir"], order["sl"]):
+                        order["state"] = "invalidé"
+                        continue
+                    if not _vwap_allows(order, prev_vwap, prev_close):
+                        continue
+                    if hits_entry(bar, order["entry"], order["dir"], mode, through):
+                        kind, pos = take(order, bar)
+                        _cancel_group(order, pool)
+                        if kind == "open" and is_last and allow_flatten and cfg.get("flatten_end_of_window", True):
+                            flatten_now(pos, bar)
+                            pos = None
+                            order["state"] = "fin de fenêtre"
+                        break
         prev_close = bar["c"]
 
     if pos is not None and not allow_flatten:
@@ -1137,7 +1289,17 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
 
     for order in resting:
         if order["state"] == "actif":
-            order["state"] = "en attente" if not allow_flatten else "expiré"
+            if order.get("active_until"):
+                order["state"] = "fenêtre matin finie"
+            else:
+                order["state"] = "en attente" if not allow_flatten else "expiré"
+        elif order["state"] == "en position":
+            order["state"] = trades[-1]["reason"] if trades and trades[-1]["id"] == order["id"] else order["state"]
+    for order in trend:
+        if order["state"] == "armé":
+            order["state"] = "en attente" if not allow_flatten else "pas de retest"
+        elif order["state"] == "en attente de cassure" and allow_flatten:
+            order["state"] = "pas de cassure"
         elif order["state"] == "en position":
             order["state"] = trades[-1]["reason"] if trades and trades[-1]["id"] == order["id"] else order["state"]
     if poc and poc["state"] == "en attente du 2e contact" and allow_flatten:
@@ -1146,6 +1308,8 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
         poc["state"] = trades[-1]["reason"]
 
     states = {order["id"]: order["state"] for order in resting}
+    for order in trend:
+        states[order["id"]] = order["state"]
     if poc:
         states[poc["id"]] = poc["state"]
     return trades, states, open_position
@@ -1184,8 +1348,13 @@ def same_contract_prior(ready, index, rolls):
 
 
 def events_on(day):
-    iso = day.isoformat()
+    iso = day.isoformat() if not isinstance(day, str) else day
     return [event for event in NEWS if event["date"] == iso]
+
+
+def is_news_skip_day(day):
+    """Annonce à fort impact : la séance entière est sans trade."""
+    return any(event.get("blackout") for event in events_on(day))
 
 
 def is_closed_day(day):
@@ -1284,6 +1453,31 @@ def summarize(trades):
             "profit_factor": round(bucket["win_usd"] / loss_abs, 3) if loss_abs > 0 else None,
         })
     setups.sort(key=lambda row: (-row["n"], row["setup"]))
+    by_family = {}
+    for trade in closed:
+        name = trade.get("family") or "rotation"
+        bucket = by_family.setdefault(name, {"n": 0, "wins": 0, "usd6": 0.0, "r": 0.0, "win_usd": 0.0, "loss_usd": 0.0})
+        bucket["n"] += 1
+        bucket["usd6"] += trade["net_usd_6e"]
+        bucket["r"] += trade["net_r"]
+        if trade["net_usd_6e"] > 0:
+            bucket["wins"] += 1
+            bucket["win_usd"] += trade["net_usd_6e"]
+        elif trade["net_usd_6e"] < 0:
+            bucket["loss_usd"] += trade["net_usd_6e"]
+    families = []
+    for name, bucket in by_family.items():
+        loss_abs = -bucket["loss_usd"]
+        families.append({
+            "family": name,
+            "n": bucket["n"],
+            "wins": bucket["wins"],
+            "win_rate": round(100.0 * bucket["wins"] / bucket["n"], 1) if bucket["n"] else None,
+            "avg_r": round(bucket["r"] / bucket["n"], 3) if bucket["n"] else None,
+            "net_usd_6e": round(bucket["usd6"], 2),
+            "profit_factor": round(bucket["win_usd"] / loss_abs, 3) if loss_abs > 0 else None,
+        })
+    families.sort(key=lambda row: (-row["n"], row["family"]))
     return {
         "n": count,
         "wins": len(wins),
@@ -1298,6 +1492,7 @@ def summarize(trades):
         "max_dd_r": round(max_dd_r, 3),
         "equity": equity,
         "by_setup": setups,
+        "by_family": families,
     }
 
 
@@ -1387,15 +1582,25 @@ def _export_order(order, tick, cfg):
         ],
         "notes": order.get("notes") or [],
         "sources": ["E", "P", "K"],
+        "family": order.get("family") or "rotation",
     }
-    if order.get("conditional"):
+    if order.get("trend"):
+        view["trend"] = True
+        view["require_vwap"] = bool(order.get("require_vwap"))
+    if order.get("active_until") is not None:
+        view["active_until"] = int(order["active_until"])
+    if order.get("one_group"):
+        view["one_group"] = order["one_group"]
+    if order.get("arm_t") is not None:
+        view["arm_t"] = int(order["arm_t"])
+    if order.get("conditional") and order.get("sides"):
         view["scenarios"] = [
             side for side in (
                 side_view(order["sides"].get("long"), "ACHAT"),
                 side_view(order["sides"].get("short"), "VENTE"),
             ) if side
         ]
-    else:
+    elif not order.get("sides"):
         reward = order.get("reward") or 0
         risk = order.get("risk") or 0
         slip = int(cfg["stop_slippage_ticks"])
@@ -1417,6 +1622,7 @@ def _export_trade(trade, tick, day):
         "id": trade["id"],
         "date": day.isoformat(),
         "setup": trade["setup"],
+        "family": trade.get("family") or "rotation",
         "label": trade.get("label") or trade["setup"],
         "direction": "ACHAT" if trade["dir"] == 1 else "VENTE",
         "entry": price_of(trade["entry"], tick),
@@ -1538,6 +1744,69 @@ def _iso(stamp, tz):
     return datetime.fromtimestamp(int(stamp), tz).isoformat()
 
 
+def _trend_rule(session, prior, mode, cfg):
+    if mode not in ("desequilibre", "indefini") or not cfg.get("trend_enabled", True) or prior is None:
+        return None
+    ref = prior.get("tpo") or prior.get("profile")
+    if not ref or ref["val"] <= session["open"] <= ref["vah"]:
+        return None
+    return {
+        "id": "trend-rule",
+        "setup": "lvn",
+        "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+        "direction": "ACHAT" if session["open"] > ref["vah"] else "VENTE",
+        "trend": True,
+        "replay": True,
+        "conditional": True,
+        "preplace": False,
+        "family": "tendance",
+        "notes": [
+            "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
+            "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+        ],
+    }
+
+
+def _stats_public(trades):
+    stats = summarize(trades)
+    stats.pop("equity", None)
+    return stats
+
+
+def _legacy_book(contexts, now):
+    """Anciennes règles, sur les mêmes séances : comparaison du backtest."""
+    old = load_config()
+    old["min_stop_ticks"] = 8
+    old["trading_window"] = {"start": "09:00", "end": "17:30"}
+    old["trend_enabled"] = False
+    old["asian_enabled"] = False
+    old["skip_news_days"] = False
+    tz = ZoneInfo(old["timezone"])
+    stamp = int(now.timestamp())
+    local = now.astimezone(tz)
+    touch = []
+    cons = []
+    for ctx in contexts:
+        session = ctx["session"]
+        if session.get("roll") or session.get("closed_market") or session.get("too_short"):
+            continue
+        _mode, _text, orders, _ideas = build_orders(session, ctx["prior"], old, ctx["levels"])
+        window = window_bounds(session["date"], old)
+        allow = not (local.date() == session["date"] and window[0] <= stamp < window[1])
+        for name, bucket in (("touch", touch), ("conservative", cons)):
+            trades, _states, _open = simulate(orders, session["bars"], old, name, window, [], allow)
+            bucket.extend(trades)
+    return {
+        "label": "Anciennes règles",
+        "rules": (
+            "Stop plancher 8 ticks, fenêtre 09:00–17:30, rotation seule "
+            "(singles, POC, VAL, VAH), pas de filtre news sur l'historique."
+        ),
+        "touch": _stats_public(touch),
+        "conservative": _stats_public(cons),
+    }
+
+
 def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
     cfg = cfg or load_config()
     tick = float(cfg["tick_6e"])
@@ -1558,6 +1827,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
     prev_week = None
     naked = []
     plans = []
+    replay = []
     trades_touch = []
     trades_cons = []
     open_touch = None
@@ -1605,6 +1875,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
             levels += weekly_levels_from(developing["profile"], "semaine en cours")
         for node in naked:
             levels.append((node["label"], node["p"]))
+        replay.append({"session": session, "prior": prior, "levels": list(levels)})
 
         allow_flatten = True
         local_now = now.astimezone(tz)
@@ -1623,6 +1894,13 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
             mode, text = "ferme", "Marché fermé : pas de trade. [G]"
             orders, ideas = [], []
             days["ferme"] += 1
+        elif cfg.get("skip_news_days", True) and is_news_skip_day(session["date"]):
+            titles = ", ".join(event["title"] for event in events_on(session["date"]) if event.get("blackout"))
+            mode, text = "news", (
+                f"Annonce à fort impact ({titles}) : pas de trade sur toute la séance. [P]"
+            )
+            orders, ideas = [], []
+            days["news"] += 1
         elif session["too_short"]:
             mode, text = "trop_courte", "Séance trop courte pour un profil fiable."
             orders, ideas = [], []
@@ -1632,9 +1910,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
             days[mode] = days.get(mode, 0) + 1
 
         session["mode"] = mode
-        if news_overlaps_window(session["date"], cfg) and mode == "rotation":
-            days["news"] += 1
-        if any(order.get("preplace") for order in orders):
+        if any(order.get("preplace") or order.get("trend") for order in orders):
             days["with_orders"] += 1
 
         blackouts = blackouts_for(session["date"], cfg)
@@ -1680,6 +1956,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
             "window": {"start": w0, "end": w1},
             "orders": plan_orders,
             "ideas": [_export_order(idea, tick, cfg) for idea in ideas],
+            "trend_rule": _trend_rule(session, prior, mode, cfg),
             "prior_date": prior["date"].isoformat() if prior else None,
         })
 
@@ -1726,6 +2003,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
     exported_cons = [_export_trade(trade, tick, day) for day, trade in trades_cons]
     stats_touch = summarize([trade for _day, trade in trades_touch])
     stats_cons = summarize([trade for _day, trade in trades_cons])
+    from .strategy import asian_study
 
     last_price = focus["close"] if focus else 0
     exclude = focus["date"].isoformat() if focus else ""
@@ -1828,6 +2106,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
         "quote": quote,
         "config": cfg,
         "calendar": _calendar(rolls),
+        "calendar_note": NEWS_NOTE,
         "sessions": [_session_row(session, tick, rolls) for session in sessions],
         "weekly": weekly,
         "intraday": intraday,
@@ -1849,6 +2128,13 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
                 "setup": open_cons[1]["setup"],
             },
             "days": days,
+            "warning": (
+                "Stop, fenêtre, filtre news, setup tendance et setup asiatique ont été choisis "
+                "sur ce même échantillon (une cinquantaine de séances). Ce n'est pas une validation "
+                "hors échantillon : les chiffres peuvent être trop beaux."
+            ),
+            "baseline": _legacy_book(replay, now),
+            "asian": asian_study(sessions, cfg, now=now),
             "assumptions": {
                 "touch": "Remplissage dès que la barre touche le prix limite. Stop au prix exact. Commission déduite.",
                 "conservative": (

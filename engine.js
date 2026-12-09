@@ -83,6 +83,7 @@
         h: toTick(bar.h),
         l: toTick(bar.l),
         c: toTick(bar.c),
+        v: Number(bar.v) || 0,
       };
       if (tickBar.h < tickBar.l) {
         const swap = tickBar.h;
@@ -132,6 +133,7 @@
       id: position.id,
       date: position.date,
       setup: position.setup,
+      family: position.family || (position.trend ? "tendance" : "rotation"),
       label: position.label || position.setup,
       direction: position.dir > 0 ? "ACHAT" : "VENTE",
       entry: priceOf(position.entry),
@@ -151,7 +153,28 @@
   }
 
   function toInternal(order) {
-    if (order.conditional) {
+    if (order.trend && order.entry != null && order.level != null) {
+      const dir = order.direction === "ACHAT" ? 1 : -1;
+      return {
+        id: order.id,
+        setup: order.setup,
+        label: order.label,
+        family: order.family || "tendance",
+        preplace: false,
+        conditional: true,
+        trend: true,
+        require_vwap: order.require_vwap !== false,
+        dir,
+        entry: toTick(order.entry),
+        sl: toTick(order.sl),
+        tp: toTick(order.tp),
+        level: toTick(order.level),
+        arm_t: order.arm_t || null,
+        active_until: order.active_until || null,
+        one_group: order.one_group || null,
+      };
+    }
+    if (order.conditional && order.scenarios) {
       const sides = {};
       for (const scenario of order.scenarios || []) {
         const key = scenario.direction === "ACHAT" ? "long" : "short";
@@ -178,11 +201,86 @@
       label: order.label,
       preplace: !!order.preplace,
       conditional: false,
+      family: order.family || "rotation",
       dir: order.direction === "ACHAT" ? 1 : -1,
       entry: toTick(order.entry),
       sl: toTick(order.sl),
       tp: toTick(order.tp),
+      active_until: order.active_until || null,
+      one_group: order.one_group || null,
     };
+  }
+
+  function vwapSeries(bars) {
+    let num = 0;
+    let den = 0;
+    const before = {};
+    let previous = null;
+    for (const bar of bars) {
+      before[bar.t] = previous;
+      const typical = (bar.h + bar.l + bar.c) / 3;
+      const weight = bar.v > 0 ? bar.v : 1;
+      num += typical * weight;
+      den += weight;
+      previous = den ? num / den : null;
+    }
+    return { before, after: previous };
+  }
+
+  function prepareTrend(orders, bars, cfg) {
+    const breakout = Number(cfg.breakout_ticks);
+    let num = 0;
+    let den = 0;
+    const values = [];
+    for (const bar of bars) {
+      const typical = (bar.h + bar.l + bar.c) / 3;
+      const weight = bar.v > 0 ? bar.v : 1;
+      num += typical * weight;
+      den += weight;
+      values.push(den ? num / den : null);
+    }
+    for (const order of orders) {
+      if (order.arm_t) {
+        order.state = "armé";
+        continue;
+      }
+      order.state = "en attente de cassure";
+      order.arm_t = null;
+      for (let i = 0; i < bars.length; i += 1) {
+        const bar = bars[i];
+        if (hitSl(bar, order.dir, order.sl)) {
+          order.state = "invalidé";
+          break;
+        }
+        if ((bar.c - order.level) * order.dir < breakout) continue;
+        const value = values[i];
+        if (order.require_vwap) {
+          if (value == null || (bar.c - value) * order.dir <= 0) continue;
+          if ((order.entry - value) * order.dir <= 0) continue;
+        }
+        order.state = "armé";
+        order.arm_t = bar.t;
+        break;
+      }
+    }
+  }
+
+  function vwapAllows(order, prevVwap, prevClose) {
+    if (!order.require_vwap) return true;
+    if (prevVwap == null || prevClose == null) return false;
+    if ((prevClose - prevVwap) * order.dir <= 0) return false;
+    if ((order.entry - prevVwap) * order.dir <= 0) return false;
+    return true;
+  }
+
+  function cancelGroup(order, pool) {
+    if (!order.one_group) return;
+    for (const other of pool) {
+      if (other === order || other.one_group !== order.one_group) continue;
+      if (other.state === "actif" || other.state === "armé" || other.state === "en attente de cassure") {
+        other.state = "annulé : un trade déjà pris";
+      }
+    }
   }
 
   function simulate(orders, bars, cfg, mode, window, blackouts, allowFlatten, date) {
@@ -191,8 +289,12 @@
     const through = mode === "conservative" ? Number(cfg.through_ticks) : 0;
     const slip = mode === "conservative" ? Number(cfg.stop_slippage_ticks) : 0;
     const awayNeed = Number(cfg.poc_away_ticks);
-    const resting = orders.filter((order) => order.preplace && !order.conditional).map((order) => ({ ...order, state: "actif" }));
-    const pocSrc = orders.find((order) => order.preplace && order.conditional);
+    const resting = orders.filter((order) => order.preplace && !order.conditional && !order.trend).map((order) => ({ ...order, state: "actif" }));
+    const trend = orders.filter((order) => order.trend).map((order) => ({ ...order }));
+    prepareTrend(trend, bars, cfg);
+    const pool = resting.concat(trend);
+    const vwapBefore = vwapSeries(bars).before;
+    const pocSrc = orders.find((order) => order.preplace && order.conditional && !order.trend);
     const poc = pocSrc ? { ...pocSrc, sides: pocSrc.sides, state: "en attente du 2e contact" } : null;
     const trades = [];
     let pos = null;
@@ -271,6 +373,9 @@
       const isLast = lastWin && bar.t === lastWin.t;
       if (phase === "news") {
         for (const order of resting) if (order.state === "actif") order.state = "annulé news";
+        for (const order of trend) {
+          if (order.state === "armé" || order.state === "en attente de cassure") order.state = "annulé news";
+        }
         if (poc && !pocDone) {
           pocDone = true;
           poc.state = "annulé news";
@@ -306,16 +411,29 @@
         prevClose = bar.c;
         continue;
       }
+      const prevVwap = vwapBefore[bar.t];
       if (phase === "pre") {
         for (const order of resting) {
           if (order.state === "actif" && hitSl(bar, order.dir, order.sl)) order.state = "invalidé avant la fenêtre";
         }
+        for (const order of trend) {
+          if (order.state === "armé" && bar.t > (order.arm_t || 0) && hitSl(bar, order.dir, order.sl)) {
+            order.state = "invalidé avant la fenêtre";
+          }
+        }
       } else if (phase === "active") {
+        let took = false;
         for (const order of resting) {
           if (order.state !== "actif") continue;
+          if (order.active_until && bar.t >= order.active_until) {
+            order.state = "fenêtre matin finie";
+            continue;
+          }
           if (hitsEntry(bar, order.entry, order.dir, mode, through)) {
             const [kind, opened] = take(order, bar);
+            cancelGroup(order, pool);
             pos = opened;
+            took = true;
             if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
               flatten(pos, bar);
               pos = null;
@@ -324,6 +442,31 @@
             break;
           }
           if (hitSl(bar, order.dir, order.sl)) order.state = "invalidé";
+        }
+        if (!pos && !took) {
+          for (const order of trend) {
+            if (order.state !== "armé" || bar.t <= (order.arm_t || 0)) continue;
+            if (order.active_until && bar.t >= order.active_until) {
+              order.state = "fenêtre matin finie";
+              continue;
+            }
+            if (hitSl(bar, order.dir, order.sl)) {
+              order.state = "invalidé";
+              continue;
+            }
+            if (!vwapAllows(order, prevVwap, prevClose)) continue;
+            if (hitsEntry(bar, order.entry, order.dir, mode, through)) {
+              const [kind, opened] = take(order, bar);
+              cancelGroup(order, pool);
+              pos = opened;
+              if (kind === "open" && isLast && allowFlatten && cfg.flatten_end_of_window !== false) {
+                flatten(pos, bar);
+                pos = null;
+                order.state = "fin de fenêtre";
+              }
+              break;
+            }
+          }
         }
       }
       prevClose = bar.c;
@@ -334,7 +477,15 @@
       pos = null;
     }
     for (const order of resting) {
-      if (order.state === "actif") order.state = allowFlatten ? "expiré" : "en attente";
+      if (order.state === "actif") order.state = order.active_until ? "fenêtre matin finie" : (allowFlatten ? "expiré" : "en attente");
+      else if (order.state === "en position") {
+        const found = trades.filter((trade) => trade.id === order.id).pop();
+        if (found) order.state = found.reason;
+      }
+    }
+    for (const order of trend) {
+      if (order.state === "armé") order.state = allowFlatten ? "pas de retest" : "en attente";
+      else if (order.state === "en attente de cassure" && allowFlatten) order.state = "pas de cassure";
       else if (order.state === "en position") {
         const found = trades.filter((trade) => trade.id === order.id).pop();
         if (found) order.state = found.reason;
@@ -347,6 +498,7 @@
     }
     const states = {};
     for (const order of resting) states[order.id] = order.state;
+    for (const order of trend) states[order.id] = order.state;
     if (poc) states[poc.id] = poc.state;
     return { trades, states };
   }
@@ -400,6 +552,32 @@
         profit_factor: lossAbs > 0 ? Math.round((bucket.winUsd / lossAbs) * 1000) / 1000 : null,
       };
     }).sort((a, b) => b.n - a.n || a.setup.localeCompare(b.setup));
+    const familyBuckets = {};
+    for (const trade of trades) {
+      const name = trade.family || "rotation";
+      const bucket = familyBuckets[name] || { n: 0, wins: 0, usd6: 0, r: 0, winUsd: 0, lossUsd: 0 };
+      bucket.n += 1;
+      bucket.usd6 += trade.net_usd_6e;
+      bucket.r += trade.net_r;
+      if (trade.net_usd_6e > 0) {
+        bucket.wins += 1;
+        bucket.winUsd += trade.net_usd_6e;
+      } else if (trade.net_usd_6e < 0) bucket.lossUsd += trade.net_usd_6e;
+      familyBuckets[name] = bucket;
+    }
+    const byFamily = Object.keys(familyBuckets).map((name) => {
+      const bucket = familyBuckets[name];
+      const lossAbs = -bucket.lossUsd;
+      return {
+        family: name,
+        n: bucket.n,
+        wins: bucket.wins,
+        win_rate: bucket.n ? Math.round((1000 * bucket.wins) / bucket.n) / 10 : null,
+        avg_r: bucket.n ? Math.round((bucket.r / bucket.n) * 1000) / 1000 : null,
+        net_usd_6e: Math.round(bucket.usd6 * 100) / 100,
+        profit_factor: lossAbs > 0 ? Math.round((bucket.winUsd / lossAbs) * 1000) / 1000 : null,
+      };
+    }).sort((a, b) => b.n - a.n || a.family.localeCompare(b.family));
     const round2 = (value) => Math.round(value * 100) / 100;
     return {
       n,
@@ -415,6 +593,7 @@
       max_dd_r: Math.round(maxDdR * 1000) / 1000,
       equity,
       by_setup: bySetup,
+      by_family: byFamily,
       trades,
     };
   }
