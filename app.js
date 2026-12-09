@@ -1,0 +1,606 @@
+/* 6E Erwan — lecture de data/site.json et data/journal.json. */
+(function () {
+  "use strict";
+  const TZ = "Europe/Paris";
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const nf = (value, digits = 2) => value == null || Number.isNaN(Number(value)) ? "—" : Number(value).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const px = (value) => value == null ? "—" : Number(value).toLocaleString("fr-FR", { minimumFractionDigits: 5, maximumFractionDigits: 5 });
+  const hm = (iso) => iso ? new Date(iso).toLocaleString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+  const usd = (value) => value == null ? "—" : (value > 0 ? "+" : value < 0 ? "−" : "") + nf(Math.abs(value), 2) + " $";
+  const cls = (value) => value == null ? "mut" : value > 0 ? "up" : value < 0 ? "dn" : "mut";
+  const TABS = ["semaine", "seance", "ordres", "backtest", "journal", "regles"];
+  let SITE = null;
+  let JOURNAL = null;
+  let BARS = null;
+  let LIVE = null;
+  let planDate = null;
+  let tradeMode = "conservative";
+
+  function show(tab) {
+    document.querySelectorAll("[data-tab]").forEach((button) => button.classList.toggle("on", button.dataset.tab === tab));
+    document.querySelectorAll(".tab").forEach((node) => node.classList.toggle("on", node.id === "tab-" + tab));
+    if (history.replaceState) history.replaceState(null, "", "#" + tab);
+    requestAnimationFrame(() => {
+      if (tab === "semaine") drawWeek();
+      if (tab === "seance") drawSession();
+      if (tab === "backtest") drawEquity();
+    });
+  }
+  document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => show(button.dataset.tab)));
+  const keys = { F1: "semaine", F2: "seance", F3: "ordres", F4: "backtest", F5: "journal", F6: "regles" };
+  addEventListener("keydown", (event) => { if (keys[event.key]) { event.preventDefault(); show(keys[event.key]); } });
+
+  function clock() {
+    const node = $("#clock");
+    if (!node) return;
+    node.innerHTML = `PARIS <b>${new Date().toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit" })}</b>`;
+  }
+  setInterval(clock, 1000); clock();
+
+  function view() { return LIVE || SITE; }
+  function bt() { return view().backtest; }
+  function plan() {
+    const plans = view().plans || [];
+    return plans.find((item) => item.date === planDate) || view().plan || plans[plans.length - 1];
+  }
+
+  function renderTape() {
+    const quote = SITE.quote || {};
+    const contract = (SITE.contract || {}).name || "6E";
+    const item = `<span class="tk"><b>6E</b><span class="px">${px(quote.last)}</span><span class="${cls(quote.change)}">${quote.change == null ? "" : (quote.change >= 0 ? "▲ " : "▼ ") + px(quote.change)}</span></span>`
+      + `<span class="tk"><b>${esc(contract)}</b><span class="px">tick 6,25 $</span></span>`
+      + `<span class="tk"><b>M6E</b><span class="px">tick 1,25 $</span></span>`
+      + `<span class="tk"><b>ROLL</b><span class="px">${esc((SITE.contract || {}).next_roll || "—")} → ${esc((SITE.contract || {}).next_to || "")}</span></span>`;
+    $("#tape").innerHTML = item + item + item + item;
+  }
+
+  function renderStatus() {
+    const pill = $("#status");
+    const age = (Date.now() - new Date(SITE.generated_at).getTime()) / 60000;
+    pill.className = "pill " + (age < 40 ? "live" : "idle");
+    pill.querySelector("b").textContent = `màj ${hm(SITE.generated_at)} · ${SITE.contract.name}`;
+    const stale = $("#stale");
+    if (age > 90) {
+      stale.hidden = false;
+      stale.textContent = `Dernière mise à jour il y a ${Math.round(age)} min (${hm(SITE.generated_at)}).`;
+    } else stale.hidden = true;
+    $("#gen").textContent = `Généré le ${hm(SITE.generated_at)}.`;
+  }
+
+  function levelLine(series, price, color, title, style) {
+    if (price == null || !series) return;
+    series.createPriceLine({
+      price, color, title, lineWidth: 1,
+      lineStyle: style || 0,
+      axisLabelVisible: true,
+    });
+  }
+
+  function chartOptions(el) {
+    return {
+      layout: { background: { color: "#0b0c10" }, textColor: "#8a909e", fontFamily: "IBM Plex Mono, ui-monospace, monospace" },
+      grid: { vertLines: { color: "#161a23" }, horzLines: { color: "#161a23" } },
+      rightPriceScale: { borderColor: "#2a3140" },
+      timeScale: { borderColor: "#2a3140", timeVisible: true, secondsVisible: false },
+      crosshair: {
+        vertLine: { color: "#ffb000", width: 1, style: 2, labelBackgroundColor: "#ffb000" },
+        horzLine: { color: "#ffb000", width: 1, style: 2, labelBackgroundColor: "#ffb000" },
+      },
+      localization: {
+        locale: "fr-FR",
+        priceFormatter: (price) => px(price),
+        timeFormatter: (time) => new Date(time * 1000).toLocaleString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+      },
+      width: el.clientWidth || 640,
+      height: el.clientHeight || 520,
+    };
+  }
+
+  const charts = {};
+  function mount(id, candles, extras) {
+    const el = document.getElementById(id);
+    if (!el || !window.LightweightCharts || !candles || !candles.length) return null;
+    if (charts[id]) { charts[id].remove(); charts[id] = null; }
+    const chart = LightweightCharts.createChart(el, chartOptions(el));
+    const series = chart.addCandlestickSeries({
+      upColor: "#21d07a", downColor: "#ff4d5e", borderUpColor: "#21d07a", borderDownColor: "#ff4d5e",
+      wickUpColor: "#21d07a", wickDownColor: "#ff4d5e",
+      priceFormat: { type: "price", precision: 5, minMove: 0.00005 },
+    });
+    series.setData(candles.map((bar) => ({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close })));
+    const volume = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol" });
+    volume.setData(candles.map((bar) => ({ time: bar.time, value: bar.volume || 0, color: bar.close >= bar.open ? "rgba(33,208,122,.45)" : "rgba(255,77,94,.45)" })));
+    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    series.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } });
+    (extras || []).forEach((line) => { if (line.price != null) levelLine(series, line.price, line.color, line.title, line.style); });
+    const vwapLine = (extras || []).find((line) => line.kind === "vwap");
+    if (vwapLine && vwapLine.points && vwapLine.points.length) {
+      const vwap = chart.addLineSeries({ color: "#5aa9ff", lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "VWAP" });
+      vwap.setData(vwapLine.points.filter((point) => point.value != null));
+    }
+    chart.timeScale().fitContent();
+    charts[id] = chart;
+    const redraw = () => {
+      chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
+      document.querySelectorAll(`[data-for="${id}"]`).forEach((canvas) => {
+        if (canvas.dataset.kind === "vp") paintProfile(canvas, series, canvas._bins, canvas._colors);
+        if (canvas.dataset.kind === "tpo") paintTpo(canvas, series, canvas._tpo, canvas._color);
+      });
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(redraw);
+    new ResizeObserver(redraw).observe(el);
+    requestAnimationFrame(redraw);
+    return series;
+  }
+
+  function paintProfile(canvas, series, bins, colors) {
+    const ctx = canvas.getContext("2d");
+    const width = canvas.width = canvas.clientWidth * devicePixelRatio;
+    const height = canvas.height = canvas.clientHeight * devicePixelRatio;
+    ctx.clearRect(0, 0, width, height);
+    if (!bins || !bins.length) return;
+    const max = Math.max(...bins.map((bin) => bin.v));
+    bins.forEach((bin) => {
+      const y1 = series.priceToCoordinate(bin.p + (bin.half || 0.0001));
+      const y2 = series.priceToCoordinate(bin.p - (bin.half || 0.0001));
+      if (y1 == null || y2 == null) return;
+      const top = Math.min(y1, y2) * devicePixelRatio;
+      const barH = Math.max(1, Math.abs(y2 - y1) * devicePixelRatio);
+      ctx.fillStyle = colors(bin);
+      ctx.fillRect(0, top, (bin.v / max) * (width - 8), barH);
+    });
+  }
+
+  function paintTpo(canvas, series, tpo, color) {
+    const ctx = canvas.getContext("2d");
+    const width = canvas.width = canvas.clientWidth * devicePixelRatio;
+    const height = canvas.height = canvas.clientHeight * devicePixelRatio;
+    ctx.clearRect(0, 0, width, height);
+    const rows = (tpo && tpo.rows) || [];
+    if (!rows.length) return;
+    const max = Math.max(...rows.map((row) => row.n));
+    const cell = Math.max(2, Math.min(6, Math.floor((width - 6) / Math.max(max, 1))));
+    rows.forEach((row) => {
+      const y = series.priceToCoordinate(row.p);
+      if (y == null) return;
+      ctx.fillStyle = row.single ? "#ff7a00" : row.in_va ? color : "rgba(138,144,158,.45)";
+      for (let i = 0; i < row.n; i += 1) ctx.fillRect(2 + i * cell, y * devicePixelRatio - 2, cell - 1, 4);
+    });
+  }
+
+  function drawWeek() {
+    const weekly = SITE.weekly || {};
+    const lines = [];
+    const prev = weekly.prev;
+    const current = weekly.current;
+    if (prev) {
+      lines.push({ price: prev.poc, color: "#ffb000", title: "GROS POC " + prev.label });
+      lines.push({ price: prev.vah, color: "#b18cff", title: "VAH " + prev.label, style: 2 });
+      lines.push({ price: prev.val, color: "#b18cff", title: "VAL " + prev.label, style: 2 });
+    }
+    if (current) lines.push({ price: current.poc, color: "#5aa9ff", title: "POC " + current.label, style: 2 });
+    (weekly.naked || []).forEach((node) => lines.push({ price: node.price, color: "#8a909e", title: node.label, style: 3 }));
+    const series = mount("week-chart", weekly.candles || [], lines);
+    const canvas = document.getElementById("week-vp");
+    if (!series || !canvas) return;
+    const bins = [];
+    const push = (profile, color) => (profile && profile.bins || []).forEach((bin) => bins.push({ ...bin, color, half: (profile.bin || 0.0002) / 2 }));
+    push(prev, "#ffb000");
+    push(current, "#5aa9ff");
+    canvas._bins = bins;
+    canvas._colors = (bin) => bin.color === "#ffb000" ? "rgba(255,176,0,.75)" : "rgba(90,169,255,.45)";
+    canvas.dataset.for = "week-chart";
+    canvas.dataset.kind = "vp";
+    paintProfile(canvas, series, bins, canvas._colors);
+  }
+
+  function drawSession() {
+    const intra = SITE.intraday;
+    if (!intra) return;
+    const lines = [];
+    const prev = intra.prev_levels || {};
+    lines.push({ price: prev.poc, color: "#ffb000", title: "POC J-1" });
+    lines.push({ price: prev.vah, color: "#b18cff", title: "VAH", style: 2 });
+    lines.push({ price: prev.val, color: "#b18cff", title: "VAL", style: 2 });
+    lines.push({ price: prev.vpoc, color: "#f0c14b", title: "VPOC", style: 3 });
+    lines.push({ price: intra.open, color: "#e8e6e1", title: "OPEN", style: 2 });
+    if (intra.ib) {
+      lines.push({ price: intra.ib.high, color: "#5aa9ff", title: "IB H", style: 2 });
+      lines.push({ price: intra.ib.low, color: "#5aa9ff", title: "IB L", style: 2 });
+    }
+    (prev.singles || []).slice(0, 4).forEach((zone, index) => {
+      lines.push({ price: zone.lo, color: "#ff7a00", title: "SP" + (index + 1), style: 2 });
+      lines.push({ price: zone.hi, color: "#ff7a00", title: "SP" + (index + 1), style: 2 });
+    });
+    (plan() && plan().date === intra.date ? plan().orders : []).forEach((order, index) => {
+      const n = index + 1;
+      if (order.entry != null) lines.push({ price: order.entry, color: "#ffb000", title: "E" + n });
+      if (order.sl != null) lines.push({ price: order.sl, color: "#ff4d5e", title: "SL" + n, style: 2 });
+      if (order.tp != null) lines.push({ price: order.tp, color: "#21d07a", title: "TP" + n, style: 2 });
+    });
+    lines.push({ kind: "vwap", points: intra.vwap || [] });
+    const series = mount("sess-chart", intra.candles || [], lines);
+    const vp = document.getElementById("sess-vp");
+    const tpo = document.getElementById("sess-tpo");
+    const tpoPrev = document.getElementById("sess-tpo-prev");
+    if (!series) return;
+    if (vp && intra.profile) {
+      vp._bins = (intra.profile.bins || []).map((bin) => ({ ...bin, half: (intra.profile.bin || 0.0002) / 2 }));
+      vp._colors = (bin) => Math.abs(bin.p - intra.profile.poc) < (intra.profile.bin || 0.0002) ? "#ffb000" : "rgba(255,176,0,.4)";
+      vp.dataset.for = "sess-chart"; vp.dataset.kind = "vp";
+      paintProfile(vp, series, vp._bins, vp._colors);
+    }
+    if (tpo) {
+      tpo._tpo = intra.tpo; tpo._color = "rgba(255,176,0,.8)";
+      tpo.dataset.for = "sess-chart"; tpo.dataset.kind = "tpo";
+      paintTpo(tpo, series, intra.tpo, tpo._color);
+    }
+    if (tpoPrev) {
+      tpoPrev._tpo = intra.tpo_prev; tpoPrev._color = "rgba(90,169,255,.8)";
+      tpoPrev.dataset.for = "sess-chart"; tpoPrev.dataset.kind = "tpo";
+      paintTpo(tpoPrev, series, intra.tpo_prev, tpoPrev._color);
+    }
+  }
+
+  function orderCard(order) {
+    const dir = order.direction === "ACHAT" ? "long" : order.direction === "VENTE" ? "short" : "wait";
+    const sim = order.sim || {};
+    const conf = (order.confluence || []).map((hit) => `${esc(hit.name)} (${hit.ticks} t)`).join(", ") || "aucune";
+    const scenarios = (order.scenarios || []).map((side) => `<div class="meta">${esc(side.direction)} ${px(side.entry)} · SL ${px(side.sl)} · TP ${px(side.tp)} · ${side.risk_ticks} t · R:R ${nf(side.rr, 2)}</div>`).join("");
+    return `<article class="order ${dir} ${order.preplace ? "" : "no"}">
+      <div class="sig-h"><div><span class="dir">${esc(order.direction)}</span> <b>${esc(order.label)}</b></div>
+        <span class="meta">${order.preplace ? "pré-placé" : "non posé"} · ${esc(sim.conservative || sim.touch || "")}</span></div>
+      <div class="chips" style="margin-top:8px">
+        <span class="chip">Entrée <b>${px(order.entry)}</b></span>
+        <span class="chip">SL <b>${px(order.sl)}</b></span>
+        <span class="chip">TP <b>${px(order.tp)}</b></span>
+        <span class="chip">Risque <b>${order.risk_ticks || "—"} t</b></span>
+        <span class="chip">6E <b>${order.risk_usd_6e == null ? "—" : nf(order.risk_usd_6e, 2) + " $"}</b></span>
+        <span class="chip">M6E <b>${order.risk_usd_m6e == null ? "—" : nf(order.risk_usd_m6e, 2) + " $"}</b></span>
+        <span class="chip">R:R <b>${order.rr == null ? "—" : nf(order.rr, 2)}</b></span>
+      </div>
+      ${scenarios}
+      <div class="note">Confluence semaine : ${conf}. ${order.rr_net_6e != null ? `R net estimé 6E (frais + 1 tick de glissement) ${nf(order.rr_net_6e, 2)}.` : ""}</div>
+      <ul class="reasons ok">${(order.notes || []).map((note) => `<li>${esc(note)}</li>`).join("")}</ul>
+    </article>`;
+  }
+
+  function renderWeek() {
+    const weekly = SITE.weekly || {};
+    const prev = weekly.prev;
+    const current = weekly.current;
+    $("#tab-semaine").innerHTML = `
+      <article class="panel">
+        <div class="ph"><h2>SEMAINE</h2><span class="hint">deux dernières semaines · bougies 30 min · profil de volume à droite</span></div>
+        <div class="chart-row">
+          <div id="week-chart" class="lw"></div>
+          <div class="side"><canvas id="week-vp"></canvas><span class="cap">VOLUME</span></div>
+        </div>
+        <div class="legend">
+          <span><i style="background:#ffb000"></i>Gros POC ${prev ? esc(prev.label) + " " + px(prev.poc) : "—"}</span>
+          <span><i style="background:#b18cff"></i>VAH ${prev ? px(prev.vah) : "—"} · VAL ${prev ? px(prev.val) : "—"}</span>
+          <span><i style="background:#5aa9ff"></i>POC en cours ${current ? px(current.poc) : "—"}</span>
+          <span>HVN ${(prev && prev.hvn || []).slice(0, 4).map(px).join(" · ") || "—"}</span>
+          <span>LVN ${(prev && prev.lvn || []).slice(0, 4).map(px).join(" · ") || "—"}</span>
+        </div>
+        <div class="note">Le gros POC est le POC volume de la semaine précédente [K]. Les POC vierges sont ceux qu'aucune séance suivante n'a revisités. Value area 70 %.</div>
+      </article>`;
+    drawWeek();
+  }
+
+  function renderSession() {
+    const intra = SITE.intraday;
+    if (!intra) { $("#tab-seance").innerHTML = `<article class="panel">Pas de séance.</article>`; return; }
+    const sessions = SITE.sessions || [];
+    $("#tab-seance").innerHTML = `
+      <article class="panel">
+        <div class="ph"><h2>SÉANCE ${esc(intra.date)}</h2><span class="hint">5 min · VWAP · IB · TPO J et J-1 · ${esc(intra.contract || "")}</span></div>
+        <div class="banner ${esc(intra.mode)}"><b>${esc(intra.mode || "").toUpperCase()}</b><div>${esc(intra.text || "")}</div></div>
+        <div class="chart-row" style="margin-top:10px">
+          <div id="sess-chart" class="lw"></div>
+          <div class="side"><canvas id="sess-vp"></canvas><span class="cap">VOL</span></div>
+          <div class="side tpo"><canvas id="sess-tpo"></canvas><span class="cap">TPO J</span></div>
+          <div class="side tpo"><canvas id="sess-tpo-prev"></canvas><span class="cap">TPO J-1</span></div>
+        </div>
+        <div class="legend">
+          <span><i style="background:#5aa9ff"></i>VWAP</span>
+          <span><i style="background:#ffb000"></i>POC temps</span>
+          <span><i style="background:#b18cff"></i>VAH / VAL</span>
+          <span><i style="background:#ff7a00"></i>single</span>
+          <span>Open ${px(intra.open)}</span>
+          <span>IB ${intra.ib ? px(intra.ib.low) + " – " + px(intra.ib.high) : "—"}</span>
+        </div>
+        <div class="note">Les lettres TPO sont des blocs de 30 min [E]. Sur des barres 5 min, un single est une zone touchée par une seule demi-heure : c'est plus grossier qu'un TPO tick à tick ATAS. ${intra.vwap_unweighted ? "VWAP non pondéré (volume absent)." : ""}</div>
+      </article>
+      <article class="panel" id="atas">
+        <div class="ph"><h2>COMPARER AVEC ATAS</h2><span class="hint">saisi ici, gardé dans ce navigateur</span></div>
+        <div class="fields">
+          <label>Séance<select id="atas-date">${sessions.map((row) => `<option value="${esc(row.date)}" ${row.date === intra.date ? "selected" : ""}>${esc(row.date)}</option>`).join("")}</select></label>
+          <label>POC ATAS<input id="atas-poc" inputmode="decimal" placeholder="1,08750"></label>
+          <label>VAH ATAS<input id="atas-vah" inputmode="decimal" placeholder="1,08900"></label>
+          <label>VAL ATAS<input id="atas-val" inputmode="decimal" placeholder="1,08600"></label>
+          <button class="btn" id="atas-save" type="button">Comparer</button>
+        </div>
+        <div id="atas-out" style="margin-top:10px"></div>
+      </article>`;
+    drawSession();
+    $("#atas-save").addEventListener("click", saveAtas);
+    $("#atas-date").addEventListener("change", renderAtasList);
+    renderAtasList();
+  }
+
+  function parsePx(text) {
+    if (!text) return null;
+    const value = Number(String(text).trim().replace(/\s/g, "").replace(",", "."));
+    return Number.isFinite(value) ? value : null;
+  }
+  function tickDiff(a, b) {
+    if (a == null || b == null) return null;
+    return Math.round((a - b) / 0.00005);
+  }
+  function saveAtas() {
+    const date = $("#atas-date").value;
+    const row = { date, poc: parsePx($("#atas-poc").value), vah: parsePx($("#atas-vah").value), val: parsePx($("#atas-val").value), savedAt: new Date().toISOString() };
+    const all = loadAtas().filter((item) => item.date !== date);
+    all.push(row);
+    localStorage.setItem("erwan6e.atas", JSON.stringify(all));
+    renderAtasList();
+  }
+  function loadAtas() {
+    try { return JSON.parse(localStorage.getItem("erwan6e.atas") || "[]"); } catch (error) { return []; }
+  }
+  function renderAtasList() {
+    const box = $("#atas-out");
+    if (!box) return;
+    const date = $("#atas-date") ? $("#atas-date").value : null;
+    const session = (SITE.sessions || []).find((row) => row.date === date);
+    const saved = loadAtas().find((item) => item.date === date);
+    if (!session) { box.innerHTML = ""; return; }
+    const row = (name, atas, vol, tpo) => `<tr><td>${name}</td><td>${px(atas)}</td><td>${px(vol)}</td><td class="${cls(tickDiff(atas, vol))}">${tickDiff(atas, vol) == null ? "—" : tickDiff(atas, vol) + " t"}</td><td>${px(tpo)}</td><td class="${cls(tickDiff(atas, tpo))}">${tickDiff(atas, tpo) == null ? "—" : tickDiff(atas, tpo) + " t"}</td></tr>`;
+    box.innerHTML = `
+      <div class="scroll"><table class="tbl"><thead><tr><th></th><th>ATAS</th><th>Volume site</th><th>Δ vol</th><th>TPO site</th><th>Δ TPO</th></tr></thead><tbody>
+        ${row("POC", saved && saved.poc, session.poc_vol, session.poc_tpo)}
+        ${row("VAH", saved && saved.vah, session.vah_vol, session.vah_tpo)}
+        ${row("VAL", saved && saved.val, session.val_vol, session.val_tpo)}
+      </tbody></table></div>
+      <div class="note">Δ en ticks 6E (0,00005). Positif = ATAS au-dessus du site. Le volume Yahoo n'est pas le volume filtré d'ATAS : un écart de quelques ticks est attendu.</div>
+      ${loadAtas().length ? `<div class="meta" style="margin-top:6px">${loadAtas().map((item) => esc(item.date)).join(" · ")}</div>` : ""}`;
+  }
+
+  function renderOrders() {
+    const plans = SITE.plans || [];
+    const current = plan();
+    if (!current) { $("#tab-ordres").innerHTML = `<article class="panel">Pas d'ordres.</article>`; return; }
+    const ideas = current.ideas || [];
+    $("#tab-ordres").innerHTML = `
+      <article class="panel">
+        <div class="ph"><h2>ORDRES DU JOUR</h2>
+          <label class="hint">Séance <select id="plan-date">${plans.map((item) => `<option value="${esc(item.date)}" ${item.date === current.date ? "selected" : ""}>${esc(item.date)} · ${esc(item.mode)}</option>`).join("")}</select></label>
+        </div>
+        <div class="banner ${esc(current.mode)}"><b>${esc((current.mode || "").toUpperCase())}</b><div>${esc(current.text || "")}</div></div>
+        ${(current.news || []).length ? `<div class="note">Calendrier : ${current.news.map((event) => esc(event.title) + (event.time ? " " + esc(event.time) : "")).join(" · ")}</div>` : ""}
+        <div class="note">Maximum 3 ordres, une fois par niveau [E]. Annulation des limites non exécutées à la fin de la fenêtre, ou 15 min avant une annonce jusqu'à 30 min après [P]. Les pistes de tendance déséquilibrée ne sont pas des ordres [E].</div>
+        ${(current.orders || []).map(orderCard).join("") || `<div class="empty-box"><b>Aucun ordre pré-placé</b>${esc(current.text || "")}</div>`}
+        ${ideas.length ? `<h3 style="margin-top:16px">Pistes non posées</h3>${ideas.map(orderCard).join("")}` : ""}
+      </article>`;
+    $("#plan-date").addEventListener("change", (event) => { planDate = event.target.value; renderOrders(); });
+  }
+
+  function statCard(title, stats, days) {
+    const n = stats.n || 0;
+    return `<article class="statcard"><h3>${title}</h3>
+      <div class="kpis">
+        <div class="kpi"><span>Trades</span><b>${n}</b></div>
+        <div class="kpi"><span>Réussite</span><b>${stats.win_rate == null ? "—" : nf(stats.win_rate, 1) + " %"}</b></div>
+        <div class="kpi"><span>R net moyen</span><b class="${cls(stats.avg_r)}">${stats.avg_r == null ? "—" : nf(stats.avg_r, 2)}</b></div>
+        <div class="kpi"><span>Profit factor</span><b>${stats.profit_factor == null ? "—" : nf(stats.profit_factor, 2)}</b></div>
+        <div class="kpi"><span>Drawdown 6E</span><b class="dn">${usd(stats.max_dd_usd_6e)}</b></div>
+        <div class="kpi"><span>PnL net 6E</span><b class="${cls(stats.net_usd_6e)}">${usd(stats.net_usd_6e)}</b></div>
+        <div class="kpi"><span>PnL net M6E</span><b class="${cls(stats.net_usd_m6e)}">${usd(stats.net_usd_m6e)}</b></div>
+        <div class="kpi"><span>R brut moyen</span><b>${stats.avg_gross_r == null ? "—" : nf(stats.avg_gross_r, 2)}</b></div>
+        <div class="kpi"><span>Jours testés</span><b>${days.sessions || 0}</b></div>
+      </div></article>`;
+  }
+
+  function renderBacktest() {
+    const data = bt();
+    const days = data.days || {};
+    const touch = data.touch || {};
+    const cons = data.conservative || {};
+    const weight = `Poids statistique : ${days.sessions || 0} séances, dont ${days.rotation || 0} en rotation, ${days.with_orders || 0} avec au moins un ordre, ${days.desequilibre || 0} déséquilibrées, ${days.indefini || 0} indéfinies, ${days.roll || 0} rolls, ${days.sans_veille || 0} sans veille. ${touch.n || 0} trades au contact, ${cons.n || 0} en conservateur. Sous une centaine de trades, ces chiffres bougent encore beaucoup.`;
+    const setups = {};
+    (touch.by_setup || []).forEach((row) => { setups[row.setup] = { touch: row }; });
+    (cons.by_setup || []).forEach((row) => { setups[row.setup] = Object.assign(setups[row.setup] || {}, { cons: row }); });
+    const setupRows = Object.keys(setups).map((name) => {
+      const row = setups[name];
+      const a = row.touch || {};
+      const b = row.cons || {};
+      return `<tr><td>${esc(name)}</td><td>${a.n || 0}</td><td>${a.win_rate == null ? "—" : nf(a.win_rate, 0) + " %"}</td><td class="${cls(a.avg_r)}">${a.avg_r == null ? "—" : nf(a.avg_r, 2)}</td><td>${b.n || 0}</td><td>${b.win_rate == null ? "—" : nf(b.win_rate, 0) + " %"}</td><td class="${cls(b.avg_r)}">${b.avg_r == null ? "—" : nf(b.avg_r, 2)}</td><td class="${cls(b.net_usd_6e)}">${usd(b.net_usd_6e)}</td></tr>`;
+    }).join("");
+    const list = (tradeMode === "touch" ? touch.trades : cons.trades) || [];
+    const tradeRows = list.slice().reverse().map((trade) => `<tr>
+      <td>${esc(trade.date)}</td><td>${esc(trade.label)}</td><td>${esc(trade.direction)}</td>
+      <td>${px(trade.entry)}</td><td>${px(trade.exit)}</td><td>${esc(trade.reason)}</td>
+      <td class="${cls(trade.pnl_ticks)}">${trade.pnl_ticks}</td>
+      <td class="${cls(trade.net_usd_6e)}">${usd(trade.net_usd_6e)}</td>
+      <td class="${cls(trade.net_usd_m6e)}">${usd(trade.net_usd_m6e)}</td>
+      <td class="${cls(trade.net_r)}">${nf(trade.net_r, 2)}</td></tr>`).join("");
+    const cfg = (LIVE && LIVE.config) || SITE.config;
+    $("#tab-backtest").innerHTML = `
+      <article class="panel"><div class="ph"><h2>BACKTEST HISTORIQUE</h2><span class="hint">séparé du journal papier · 1 contrat · fill sur barres 5 min</span></div>
+        <div class="banner indefini"><b>POIDS</b><div>${esc(weight)}</div></div>
+        <div class="pair" style="margin-top:12px">
+          ${statCard("CONTACT", touch, days)}
+          ${statCard("CONSERVATEUR", cons, days)}
+        </div>
+        <div class="note">${esc(data.assumptions.touch)} ${esc(data.assumptions.conservative)} Sur des barres de 5 min, la mèche dépasse souvent le limite : la traversée d'un tick change peu le nombre de trades, le glissement du stop change le résultat.</div>
+        <div id="equity" class="chart"></div>
+        <div class="scroll" style="margin-top:8px"><table class="tbl"><thead><tr><th>Setup</th><th>N contact</th><th>Win</th><th>R</th><th>N cons.</th><th>Win</th><th>R</th><th>PnL 6E cons.</th></tr></thead><tbody>${setupRows}</tbody></table></div>
+      </article>
+      <article class="panel">
+        <div class="ph"><h2>TRADES</h2>
+          <span class="hint"><button class="btn" data-mode="touch" type="button">Contact</button> <button class="btn" data-mode="conservative" type="button">Conservateur</button></span>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Setup</th><th>Sens</th><th>Entrée</th><th>Sortie</th><th>Issue</th><th>Ticks</th><th>6E</th><th>M6E</th><th>R net</th></tr></thead><tbody>${tradeRows || `<tr><td colspan="10">Aucun trade.</td></tr>`}</tbody></table></div>
+      </article>
+      <article class="panel">
+        <div class="ph"><h2>FENÊTRE ET FILLS</h2><span class="hint">recalcul dans le navigateur, les profils restent ceux du dernier gel GitHub</span></div>
+        <div class="fields">
+          <label>Fenêtre début<input id="cfg-ws" value="${esc(cfg.trading_window.start)}"></label>
+          <label>Fenêtre fin<input id="cfg-we" value="${esc(cfg.trading_window.end)}"></label>
+          <label>Traversée (ticks)<input id="cfg-through" value="${esc(cfg.through_ticks)}"></label>
+          <label>Glissement stop<input id="cfg-slip" value="${esc(cfg.stop_slippage_ticks)}"></label>
+          <label>Commission 6E $<input id="cfg-c6" value="${esc(cfg.commission_6e)}"></label>
+          <label>Commission M6E $<input id="cfg-cm" value="${esc(cfg.commission_m6e)}"></label>
+          <button class="btn" id="cfg-apply" type="button">Recalculer</button>
+          <button class="btn" id="cfg-reset" type="button">Revenir au calcul GitHub</button>
+        </div>
+        <div class="note">Séance de profil ${esc(cfg.profile_session.start)}–${esc(cfg.profile_session.end)} Paris (fichier config.json). La changer reconstruit POC et TPO : c'est le workflow qui le fait, pas cette page. ${LIVE ? "Affichage : recalcul navigateur." : "Affichage : dernier JSON calculé en Python."}</div>
+      </article>`;
+    $("#tab-backtest").querySelectorAll("[data-mode]").forEach((button) => button.addEventListener("click", () => { tradeMode = button.dataset.mode; renderBacktest(); }));
+    $("#cfg-apply").addEventListener("click", applyLocal);
+    $("#cfg-reset").addEventListener("click", () => { LIVE = null; localStorage.removeItem("erwan6e.cfg"); renderBacktest(); });
+    drawEquity();
+  }
+
+  function drawEquity() {
+    const box = $("#equity");
+    if (!box) return;
+    const touch = (bt().touch || {}).equity || [];
+    const cons = (bt().conservative || {}).equity || [];
+    if (touch.length + cons.length < 1) { box.innerHTML = `<div class="empty">Pas encore de courbe.</div>`; return; }
+    const W = box.clientWidth || 640;
+    const H = 220;
+    const pts = [...touch.map((point) => point.usd6), ...cons.map((point) => point.usd6), 0];
+    let y0 = Math.min(...pts); let y1 = Math.max(...pts);
+    if (y0 === y1) { y0 -= 1; y1 += 1; }
+    const pad = (y1 - y0) * 0.12; y0 -= pad; y1 += pad;
+    const X = (i, n) => 36 + (n <= 1 ? 0 : i / (n - 1)) * (W - 48);
+    const Y = (v) => 12 + (y1 - v) / (y1 - y0) * (H - 28);
+    const path = (series) => series.map((point, i) => `${i ? "L" : "M"}${X(i, series.length).toFixed(1)},${Y(point.usd6).toFixed(1)}`).join("");
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}"><text x="4" y="16" fill="#8a909e" font-size="10">${nf(y1, 0)} $</text><text x="4" y="${H - 8}" fill="#8a909e" font-size="10">${nf(y0, 0)} $</text><path d="${path(touch)}" fill="none" stroke="#ffb000" stroke-width="2"/><path d="${path(cons)}" fill="none" stroke="#5aa9ff" stroke-width="2"/></svg>
+      <div class="legend"><span><i style="background:#ffb000"></i>Contact</span><span><i style="background:#5aa9ff"></i>Conservateur</span><span>PnL net 6E, 1 contrat</span></div>`;
+  }
+
+  async function applyLocal() {
+    const cfg = JSON.parse(JSON.stringify(SITE.config));
+    cfg.trading_window = { start: $("#cfg-ws").value || cfg.trading_window.start, end: $("#cfg-we").value || cfg.trading_window.end };
+    cfg.through_ticks = Number($("#cfg-through").value);
+    cfg.stop_slippage_ticks = Number($("#cfg-slip").value);
+    cfg.commission_6e = Number($("#cfg-c6").value);
+    cfg.commission_m6e = Number($("#cfg-cm").value);
+    localStorage.setItem("erwan6e.cfg", JSON.stringify({
+      trading_window: cfg.trading_window,
+      through_ticks: cfg.through_ticks,
+      stop_slippage_ticks: cfg.stop_slippage_ticks,
+      commission_6e: cfg.commission_6e,
+      commission_m6e: cfg.commission_m6e,
+    }));
+    if (!BARS) {
+      const response = await fetch("data/bars_5m.json");
+      BARS = (await response.json()).bars;
+    }
+    const out = window.ErwanBacktest.rerun(SITE, BARS, cfg);
+    LIVE = JSON.parse(JSON.stringify(SITE));
+    LIVE.config = cfg;
+    LIVE.backtest = Object.assign({}, SITE.backtest, { touch: out.touch, conservative: out.conservative });
+    renderBacktest();
+  }
+
+  function renderJournal() {
+    const book = JOURNAL;
+    if (!book) { $("#tab-journal").innerHTML = `<article class="panel">Journal indisponible.</article>`; return; }
+    const rows = (book.days || []).map((day) => {
+      const results = day.results || [];
+      const detail = results.length
+        ? results.map((result) => `${esc(result.label || result.id)} ${result.filled ? esc(result.state) : "non exécuté"} ${result.filled ? result.ticks + " t · " + usd(result.usd_6e) + " · M6E " + usd(result.usd_m6e) : ""}`).join("<br>")
+        : esc(day.reason || "—");
+      return `<tr>
+        <td>${esc(day.date)}${day.upcoming ? "<br><small class='mut'>à venir</small>" : ""}</td>
+        <td>${esc(day.day_type_label || day.day_type)}</td>
+        <td>${(day.orders || []).length}</td>
+        <td>${(day.daily || {}).n_filled || 0}</td>
+        <td class="${cls((day.daily || {}).ticks)}">${(day.daily || {}).ticks || 0}</td>
+        <td class="${cls((day.daily || {}).usd_6e)}">${usd((day.daily || {}).usd_6e)}</td>
+        <td class="${cls((day.daily || {}).usd_m6e)}">${usd((day.daily || {}).usd_m6e)}</td>
+        <td class="${cls((day.cumulative || {}).usd_6e)}">${usd((day.cumulative || {}).usd_6e)}</td>
+        <td>${esc(day.phase)}</td>
+      </tr><tr class="sub"><td colspan="9">${detail}</td></tr>`;
+    }).join("");
+    const cum = book.cumulative || {};
+    $("#tab-journal").innerHTML = `
+      <article class="panel">
+        <div class="ph"><h2>RÉSULTATS DU JOUR</h2><span class="hint">papier prospectif depuis le ${esc(book.paper_start)} · fill conservateur · hors backtest</span></div>
+        <div class="kpis">
+          <div class="kpi"><span>Cumul ticks</span><b class="${cls(cum.ticks)}">${cum.ticks || 0}</b></div>
+          <div class="kpi"><span>Cumul 6E</span><b class="${cls(cum.usd_6e)}">${usd(cum.usd_6e)}</b></div>
+          <div class="kpi"><span>Cumul M6E</span><b class="${cls(cum.usd_m6e)}">${usd(cum.usd_m6e)}</b></div>
+          <div class="kpi"><span>Jours au journal</span><b>${(book.days || []).length}</b></div>
+        </div>
+        <div class="note">${esc(book.note || "")} Les jours de roll, de fermeture et d'annonce du calendrier sont des jours sans trade, enregistrés avant la fenêtre. Le 10 décembre 2026 : CPI US 14:30 Paris et roll 6EZ26 → 6EH27.</div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>Remplis</th><th>Ticks</th><th>6E</th><th>M6E</th><th>Cumul 6E</th><th>Phase</th></tr></thead><tbody>${rows}</tbody></table></div>
+      </article>`;
+  }
+
+  function renderRules() {
+    const cfg = SITE.config;
+    $("#tab-regles").innerHTML = `
+      <article class="panel">
+        <div class="ph"><h2>QUI A DIT QUOI</h2><span class="hint">§8 des règles d'Erwan prévaut</span></div>
+        <div class="chips">
+          <span class="tag E">E Erwan</span><span class="tag K">K Kyllian</span><span class="tag P">P ajout</span><span class="tag G">G pratique de marché</span>
+        </div>
+        <div class="rules" style="margin-top:12px">
+          <div class="rule"><b>E</b><span>Ouverture dans la VA : rotation, fade single (1 tick devant), POC au 2e contact, VAH/VAL vers le POC.</span></div>
+          <div class="rule"><b>E</b><span>Ouverture hors range : pas d'ordre à l'avance. La piste LVN dans le sens du VWAP est affichée, pas posée, pas backtestée.</span></div>
+          <div class="rule"><b>E</b><span>Ouverture dans le range mais hors VA : cas non défini, pas d'ordre.</span></div>
+          <div class="rule"><b>E</b><span>Stop 1 tick derrière le HVN derrière le niveau. Objectif 2 ticks avant le prochain HVN, POC ou bord de VA.</span></div>
+          <div class="rule"><b>P</b><span>Plancher ${cfg.min_stop_ticks} ticks et plafond ${cfg.max_stop_ticks} : les 3–5 ticks du Bund sont trop serrés pour le 6E.</span></div>
+          <div class="rule"><b>P</b><span>R:R minimum ${cfg.min_rr}, singles d'au moins ${cfg.min_single_rows} lignes. Erwan ne donne pas ces seuils.</span></div>
+          <div class="rule"><b>K</b><span>Le gros POC est celui de la semaine. Confluence si un niveau tombe à ± ${cfg.confluence_ticks} ticks d'un niveau hebdo.</span></div>
+          <div class="rule"><b>P</b><span>Journal papier : gel avant ${cfg.trading_window.start}, résultat conservateur après ${cfg.trading_window.end}. Jours news et roll : sans trade.</span></div>
+          <div class="rule"><b>G</b><span>Séance Globex ${cfg.profile_session.start}–${cfg.profile_session.end} Paris. Du 14 au 28 mars 2027 le vrai Globex CME est plutôt 23:00–22:00.</span></div>
+        </div>
+      </article>
+      <article class="panel">
+        <div class="ph"><h2>CALENDRIER</h2><span class="hint">pas d'ordre laissé autour de l'heure · le journal saute la journée</span></div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Événement</th><th>Heure</th><th>Tag</th></tr></thead><tbody>
+          ${(SITE.calendar || []).filter((event) => event.date >= "2026-12-01" && event.date <= "2027-03-15").map((event) => `<tr><td>${esc(event.date)}</td><td>${esc(event.title)}</td><td>${esc(event.time || event.early_close || "—")}</td><td><span class="tag ${esc(event.tag || "G")}">${esc(event.tag || "G")}</span></td></tr>`).join("")}
+        </tbody></table></div>
+      </article>
+      <article class="panel">
+        <div class="ph"><h2>LIMITES</h2></div>
+        <div class="note">Yahoo <span class="mono">6E=F</span> est le continu, avec le volume boursier, pas le volume filtré tick à tick d'ATAS. Les profils et les singles sont reconstruits depuis des barres 5 min (tout le range de la bougie est réputé échangé). Un écart de quelques ticks avec ATAS est normal : la page Séance le mesure. Au roll, les niveaux de la veille ne sont pas réutilisés. Pas de carnet, pas de tape, pas d'absorption. La sortie en fin de fenêtre si le stop et l'objectif ne sont pas touchés est un ajout [P]. Un seul trade à la fois [K].</div>
+      </article>`;
+  }
+
+  function renderAll() {
+    renderTape();
+    renderStatus();
+    renderWeek();
+    renderSession();
+    renderOrders();
+    renderBacktest();
+    renderJournal();
+    renderRules();
+    const hash = location.hash.slice(1);
+    if (TABS.includes(hash)) show(hash);
+  }
+
+  async function boot() {
+    const [siteRes, journalRes] = await Promise.all([
+      fetch("data/site.json"),
+      fetch("data/journal.json"),
+    ]);
+    SITE = await siteRes.json();
+    JOURNAL = journalRes.ok ? await journalRes.json() : null;
+    planDate = (SITE.plan || {}).date || null;
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+    renderAll();
+  }
+  boot().catch((error) => {
+    $("#status").querySelector("b").textContent = "données indisponibles";
+    $("#tab-semaine").innerHTML = `<article class="panel">Impossible de lire data/site.json (${esc(error.message)}).</article>`;
+  });
+})();
