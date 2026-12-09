@@ -158,6 +158,14 @@ class JournalTests(unittest.TestCase):
             row = next(day for day in journal["days"] if day["date"] == "2026-12-11")
             self.assertEqual(row["cumulative"]["usd_6e"], row["daily"]["usd_6e"])
             self.assertTrue(journal["separate_from_backtest"])
+            self.assertIn("rules_change", journal)
+            self.assertEqual(journal["rules_change"]["date"], "2026-12-11")
+            # Un gel déjà écrit garde sa fenêtre même si la config change.
+            cfg["trading_window"] = {"start": "10:00", "end": "16:00"}
+            update_journal({"plans": [plan]}, bars, cfg, now=settle_now, daily_dir=root / "daily", journal_path=root / "journal.json")
+            kept = json.loads((root / "daily" / "2026-12-11.json").read_text())
+            self.assertTrue(kept["window"]["start"].endswith("09:00:00+01:00") or "09:00:00" in kept["window"]["start"])
+            self.assertEqual(kept["orders"][0]["entry"], 1.1)
 
 
 if __name__ == "__main__":

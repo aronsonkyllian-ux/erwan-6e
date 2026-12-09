@@ -1,7 +1,7 @@
 {
   "timezone": "Europe/Paris",
   "profile_session": {"start": "00:00", "end": "23:00"},
-  "trading_window": {"start": "09:00", "end": "17:30"},
+  "trading_window": {"start": "10:00", "end": "17:30"},
   "align_cme": false,
   "tpo_minutes": 30,
   "ib_minutes": 60,
@@ -17,7 +17,7 @@
   "ignore_tail_singles": false,
   "entry_ticks_ahead": 1,
   "tp_ticks_before": 2,
-  "min_stop_ticks": 8,
+  "min_stop_ticks": 20,
   "max_stop_ticks": 100,
   "max_target_ticks": 120,
   "min_rr": 1.0,
@@ -35,5 +35,16 @@
   "flatten_end_of_window": true,
   "naked_max": 12,
   "naked_max_distance_ticks": 1500,
-  "paper_start": "2026-12-10"
+  "paper_start": "2026-12-10",
+  "rules_effective": "2026-12-11",
+  "trend_enabled": true,
+  "skip_news_days": true,
+  "asian_enabled": false,
+  "asian_kind": "range",
+  "asian_band_sigma": 0,
+  "asian_min_reward_ticks": 10,
+  "asian_band_near_ticks": 10,
+  "asian_disqualify_early_touch": false,
+  "asian_session": {"start": "01:00", "end": "08:00"},
+  "asian_entry": {"start": "10:00", "end": "12:00"}
 }

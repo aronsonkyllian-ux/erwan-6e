@@ -1,4 +1,4 @@
-const V = "erwan6e-v1";
+const V = "erwan6e-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "engine.js", "vendor/lightweight-charts.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(V).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

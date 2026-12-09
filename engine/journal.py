@@ -33,7 +33,7 @@ from .core import (
     window_bounds,
 )
 
-PAPER_HORIZON = date(2027, 2, 4)
+PAPER_HORIZON = date(2027, 3, 18)
 
 
 def paper_block(day, rolls):
@@ -128,6 +128,23 @@ def _zero_daily(n_orders=0):
 
 
 def _order_for_engine(order, tick):
+    if order.get("trend"):
+        direction = order.get("direction")
+        return {
+            "id": order["id"],
+            "setup": order.get("setup") or "lvn",
+            "label": order.get("label"),
+            "preplace": False,
+            "conditional": True,
+            "trend": True,
+            "require_vwap": True,
+            "family": order.get("family") or "tendance",
+            "dir": 1 if direction == "ACHAT" else -1,
+            "entry": to_tick(order["entry"], tick),
+            "sl": to_tick(order["sl"], tick),
+            "tp": to_tick(order["tp"], tick),
+            "level": to_tick(order["level"], tick) if order.get("level") is not None else to_tick(order["entry"], tick),
+        }
     if order.get("conditional"):
         sides = {}
         for scenario in order.get("scenarios") or []:
@@ -159,14 +176,18 @@ def _order_for_engine(order, tick):
         "sl": to_tick(order["sl"], tick),
         "tp": to_tick(order["tp"], tick),
         "level": to_tick(order["level"], tick) if order.get("level") is not None else None,
+        "family": order.get("family") or "rotation",
+        "active_until": order.get("active_until"),
+        "one_group": order.get("one_group"),
     }
 
 
 def _public_order(order):
     keep = (
         "id", "setup", "label", "direction", "entry", "sl", "tp", "level",
-        "conditional", "preplace", "rr", "risk_ticks", "risk_usd_6e", "risk_usd_m6e",
-        "scenarios", "confluence",
+        "conditional", "preplace", "trend", "require_vwap", "family",
+        "active_until", "one_group", "rr", "risk_ticks", "risk_usd_6e", "risk_usd_m6e",
+        "scenarios", "confluence", "notes",
     )
     return {key: order.get(key) for key in keep if key in order or key in ("id", "setup", "label")}
 
@@ -270,13 +291,18 @@ MODE_LABEL = {
 
 
 def _freeze_from_plan(day, plan, now):
-    orders = [_public_order(order) for order in (plan.get("orders") or []) if order.get("preplace", True)]
+    raw = plan.get("orders") or []
     mode = plan.get("mode") or "inconnu"
     text = plan.get("text") or ""
-    no_trade = len(orders) == 0
-    if mode in ("desequilibre", "indefini", "sans_veille", "roll", "ferme", "trop_courte"):
-        no_trade = True
+    if mode in ("roll", "ferme", "trop_courte"):
         orders = []
+    else:
+        # La tendance n'est pas figée avec un prix : le règlement rejoue le scan.
+        orders = [_public_order(order) for order in raw if order.get("preplace")]
+        rule = plan.get("trend_rule")
+        if rule:
+            orders = [rule] + orders
+    no_trade = len(orders) == 0
     doc = _base(
         day, now, mode, MODE_LABEL.get(mode, mode),
         text if no_trade else None,
@@ -322,6 +348,32 @@ def _dates(today, rolls, start):
     return found
 
 
+def _asian_ready(now, cfg):
+    """Le gel attend la fin du profil asiatique (08:00) quand ce setup est retenu."""
+    if not cfg.get("asian_enabled"):
+        return True
+    end = (cfg.get("asian_session") or {}).get("end") or "08:00"
+    hour, minute = (int(part) for part in str(end).split(":"))
+    return now.hour * 60 + now.minute >= hour * 60 + minute
+
+
+def _rules_note(cfg):
+    effective = str(cfg.get("rules_effective") or "2026-12-11")
+    window = cfg.get("trading_window") or {}
+    asian = (
+        " Le setup asiatique (plus haut / plus bas 01:00–08:00, un trade) est dans les ordres du jour."
+        if cfg.get("asian_enabled")
+        else " Le setup asiatique a été testé et n'est pas dans les ordres du jour."
+    )
+    return (
+        f"À partir du {effective} : fenêtre {window.get('start', '10:00')}–{window.get('end', '17:30')}, "
+        f"stop plancher {cfg.get('min_stop_ticks')} ticks, jours NFP, CPI, FOMC et BCE sautés en entier, "
+        "setup tendance conditionnel (si cassure confirmée + retest du LVN côté VWAP)."
+        + asian
+        + " Les jours déjà figés ne sont pas réécrits."
+    )
+
+
 def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=None):
     """Met à jour data/daily/<date>.json et data/journal.json. Ne réécrit jamais des ordres figés."""
     tz = ZoneInfo(cfg["timezone"])
@@ -355,16 +407,26 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
         plan = plans.get(day.isoformat())
         if existing and existing.get("orders_frozen"):
             doc = existing
+            if existing.get("window"):
+                window = (
+                    int(datetime.fromisoformat(existing["window"]["start"]).timestamp()),
+                    int(datetime.fromisoformat(existing["window"]["end"]).timestamp()),
+                )
         elif block:
             doc = _from_block(day, now, block)
         elif now_ts >= window[0]:
             doc = _missed(day, now, plan)
         elif bars_by_date.get(day) and plan:
+            if day == today and not _asian_ready(now, cfg):
+                continue
             doc = _freeze_from_plan(day, plan, now)
         elif bars_by_date.get(day) and not plan:
             doc = _missed(day, now, None)
         else:
             continue
+        effective = str(cfg.get("rules_effective") or "2026-12-11")
+        if not (existing and existing.get("orders_frozen")) and day.isoformat() >= effective:
+            doc["rules_from"] = effective
 
         if (
             doc.get("orders_frozen")
@@ -372,7 +434,12 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
             and doc.get("orders")
             and now_ts >= window[1]
         ):
-            engine_orders = [_order_for_engine(order, tick) for order in doc["orders"]]
+            engine_orders = [
+                _order_for_engine(order, tick) for order in doc["orders"] if not order.get("replay")
+            ]
+            if any(order.get("replay") for order in doc["orders"]):
+                from .strategy import replay_trend_orders
+                engine_orders.extend(replay_trend_orders(tick_bars, day, cfg))
             trades, states, _open = simulate(
                 engine_orders,
                 bars_by_date.get(day) or [],
@@ -382,7 +449,45 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
                 blackouts_for(day, cfg),
                 True,
             )
-            doc["results"] = _results_from_sim(doc["orders"], trades, states, tick)
+            plain = [order for order in doc["orders"] if not order.get("replay")]
+            doc["results"] = _results_from_sim(plain, trades, states, tick)
+            if any(order.get("replay") for order in doc["orders"]):
+                trend_rows = []
+                for trade in trades:
+                    if trade.get("family") == "tendance" or trade.get("setup") == "lvn":
+                        trend_rows.append({
+                            "id": trade["id"],
+                            "setup": trade.get("setup"),
+                            "label": trade.get("label"),
+                            "direction": "ACHAT" if trade["dir"] == 1 else "VENTE",
+                            "filled": True,
+                            "state": trade["reason"],
+                            "ticks": trade["pnl_ticks"],
+                            "usd_6e": trade["net_usd_6e"],
+                            "usd_m6e": trade["net_usd_m6e"],
+                            "entry": price_of(trade["entry"], tick),
+                            "exit": price_of(trade["exit"], tick),
+                            "sl": price_of(trade["sl"], tick),
+                            "tp": price_of(trade["tp"], tick),
+                        })
+                if not trend_rows:
+                    rule = next(order for order in doc["orders"] if order.get("replay"))
+                    trend_rows.append({
+                        "id": rule.get("id"),
+                        "setup": "lvn",
+                        "label": rule.get("label"),
+                        "direction": rule.get("direction"),
+                        "filled": False,
+                        "state": "pas de cassure confirmée",
+                        "ticks": 0,
+                        "usd_6e": 0.0,
+                        "usd_m6e": 0.0,
+                        "entry": None,
+                        "exit": None,
+                        "sl": None,
+                        "tp": None,
+                    })
+                doc["results"] = trend_rows + doc["results"]
             doc["daily"] = _totals(doc["results"])
             if _bars_cover(bars_by_date.get(day) or [], window[1]) or now_ts >= window[1] + 30 * 60:
                 doc["results_locked"] = True
@@ -393,10 +498,11 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
 
         doc["phase"] = _phase(doc, day, today, now_ts, window[0], window[1])
         doc["upcoming"] = day > today
-        doc["window"] = {
-            "start": datetime.fromtimestamp(window[0], tz).isoformat(),
-            "end": datetime.fromtimestamp(window[1], tz).isoformat(),
-        }
+        if not (existing and existing.get("orders_frozen") and existing.get("window")):
+            doc["window"] = {
+                "start": datetime.fromtimestamp(window[0], tz).isoformat(),
+                "end": datetime.fromtimestamp(window[1], tz).isoformat(),
+            }
         if day <= today and (doc.get("results_locked") or doc.get("no_trade")):
             daily = doc.get("daily") or _zero_daily()
             cum_ticks += int(daily.get("ticks") or 0)
@@ -416,10 +522,15 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
         "paper_start": start.isoformat(),
         "fill": "conservative",
         "separate_from_backtest": True,
+        "rules_change": {
+            "date": str(cfg.get("rules_effective") or "2026-12-11"),
+            "note": _rules_note(cfg),
+        },
         "note": (
             "Journal papier prospectif. Les ordres sont figés avant la fenêtre et ne sont pas "
             "recalculés ensuite. Les résultats utilisent le fill conservateur. "
-            "Ce n'est pas le backtest historique."
+            "Ce n'est pas le backtest historique. "
+            + _rules_note(cfg)
         ),
         "days": rows,
         "cumulative": {

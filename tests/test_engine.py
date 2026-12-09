@@ -17,8 +17,10 @@ from engine.core import (  # noqa: E402
     cme_trade_date,
     classify_mode,
     contract_on,
+    events_on,
     hits_entry,
     ingest,
+    is_news_skip_day,
     last_trade_date,
     load_config,
     money_6e,
@@ -28,6 +30,7 @@ from engine.core import (  # noqa: E402
     simulate,
     to_tick,
 )
+from engine.strategy import asian_orders, asian_usable  # noqa: E402
 
 PARIS = ZoneInfo("Europe/Paris")
 TICK = 0.00005
@@ -213,8 +216,8 @@ class RulesTests(unittest.TestCase):
         site = build_site(raw, cfg=cfg, now=datetime(2026, 12, 8, 20, tzinfo=timezone.utc))
         plan = site["plans"][-1]
         self.assertEqual(plan["mode"], "desequilibre")
-        self.assertTrue(all(not order["preplace"] for order in plan["ideas"]))
-        self.assertEqual(plan["orders"], [])
+        self.assertTrue(all(not order.get("preplace") for order in plan["orders"]))
+        self.assertTrue(all(order.get("trend") for order in plan["orders"]))
         self.assertFalse(any(trade["date"] == "2026-12-08" for trade in site["backtest"]["touch"]["trades"]))
 
     def test_rotation_places_at_most_three_orders(self):
@@ -284,6 +287,102 @@ def _flat_open_far(day, open_tick):
 
 def _two_days_around_value():
     return _session_bars(date(2026, 12, 7)) + _session_bars(date(2026, 12, 8))
+
+
+class NewsAndTrendTests(unittest.TestCase):
+    def test_calendar_covers_the_known_spikes(self):
+        self.assertTrue(is_news_skip_day(date(2026, 10, 14)))
+        self.assertTrue(any("CPI" in event["title"] for event in events_on(date(2026, 10, 14))))
+        self.assertTrue(is_news_skip_day(date(2026, 12, 4)))
+        self.assertTrue(any("NFP" in event["title"] for event in events_on(date(2026, 12, 4))))
+        self.assertTrue(is_news_skip_day(date(2026, 10, 29)))
+        self.assertFalse(is_news_skip_day(date(2026, 12, 11)))
+
+    def test_news_day_has_no_orders(self):
+        cfg = _tight_cfg()
+        raw = _session_bars(date(2026, 12, 3)) + _session_bars(date(2026, 12, 4))
+        site = build_site(raw, cfg=cfg, now=datetime(2026, 12, 4, 18, tzinfo=timezone.utc))
+        plan = next(item for item in site["plans"] if item["date"] == "2026-12-04")
+        self.assertEqual(plan["mode"], "news")
+        self.assertEqual(plan["orders"], [])
+        self.assertFalse(any(trade["date"] == "2026-12-04" for trade in site["backtest"]["conservative"]["trades"]))
+
+    def test_trend_does_not_fill_on_the_confirmation_bar(self):
+        cfg = load_config()
+        cfg["breakout_ticks"] = 4
+        order = {
+            "id": "lvn-1",
+            "setup": "lvn",
+            "label": "Retest LVN",
+            "family": "tendance",
+            "preplace": False,
+            "conditional": True,
+            "trend": True,
+            "require_vwap": True,
+            "dir": 1,
+            "entry": 100,
+            "sl": 80,
+            "tp": 140,
+            "level": 96,
+        }
+        start = 1_700_000_000
+        bars = [
+            bar(start, 90, 92, 88, 90, v=10),
+            bar(start + 300, 110, 112, 99, 110, v=10),
+            bar(start + 600, 108, 112, 99, 109, v=10),
+        ]
+        window = (start, start + 3600)
+        trades, states, _open = simulate([order], bars, cfg, "conservative", window, [], True)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["entry_t"], start + 600)
+        self.assertNotEqual(states["lvn-1"], "pas de cassure")
+
+    def test_asian_session_must_cover_the_whole_window(self):
+        cfg = load_config()
+        late = []
+        start = datetime(2026, 11, 27, 15, 30, tzinfo=PARIS)
+        for i in range(40):
+            stamp = int((start + timedelta(minutes=5 * i)).timestamp())
+            late.append(bar(stamp, 1000, 1010, 990, 1000))
+        session = {"date": date(2026, 11, 27), "bars": late, "open": 1000}
+        self.assertEqual(asian_orders(session, cfg), [])
+        self.assertFalse(asian_usable([], cfg))
+
+    def test_early_touch_flag_drops_the_level(self):
+        cfg = load_config()
+        cfg["min_stop_ticks"] = 20
+        cfg["profile_bin_ticks"] = 4
+        cfg["value_area"] = 0.7
+        cfg["entry_ticks_ahead"] = 1
+        cfg["min_rr"] = 0.2
+        session = _asian_day(date(2026, 12, 2))
+        kept = asian_orders(session, cfg, kind="range", entry_start="10:00", band=0, early=False)
+        self.assertTrue(any(order["setup"] == "asian_low" for order in kept))
+        dropped = asian_orders(session, cfg, kind="range", entry_start="10:00", band=0, early=True)
+        self.assertFalse(any(order["setup"] == "asian_low" for order in dropped))
+
+
+def _asian_day(day):
+    """Plus bas 1000 touché à 09:10, retest à 10:30, POC autour de 1100."""
+    bars = []
+    start = datetime(day.year, day.month, day.day, 0, 0, tzinfo=PARIS)
+    for i in range(12 * 16):
+        stamp = int((start + timedelta(minutes=5 * i)).timestamp())
+        local = start + timedelta(minutes=5 * i)
+        minutes = local.hour * 60 + local.minute
+        if 9 * 60 <= minutes < 10 * 60:
+            low, high, close = 1000, 1040, 1030
+        elif 10 * 60 + 30 <= minutes < 11 * 60:
+            low, high, close = 1000, 1120, 1110
+        elif 1 * 60 <= minutes < 8 * 60:
+            low, high, close = 1000, 1200, 1100
+        else:
+            low, high, close = 1080, 1120, 1100
+        bars.append({
+            "t": stamp, "o": close, "h": high, "l": low, "c": close,
+            "v": 5000 if 1040 <= close <= 1160 else 200,
+        })
+    return {"date": day, "bars": bars, "open": 1100}
 
 
 class IngestTests(unittest.TestCase):

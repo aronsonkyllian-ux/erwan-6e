@@ -1,0 +1,39 @@
+{
+  "date": "2027-03-10",
+  "paper": true,
+  "fill": "conservative",
+  "day_type": "news",
+  "day_type_label": "News",
+  "reason": "Pas de trade : CPI US (février) à 14:30 Paris.",
+  "reasons": [
+    "news"
+  ],
+  "no_trade": true,
+  "orders_frozen": true,
+  "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+  "orders": [],
+  "results": [],
+  "results_locked": true,
+  "results_provisional": false,
+  "settled_at": "2026-12-09T21:20:05.386497+01:00",
+  "daily": {
+    "ticks": 0,
+    "usd_6e": 0.0,
+    "usd_m6e": 0.0,
+    "n_orders": 0,
+    "n_filled": 0
+  },
+  "rules_from": "2026-12-11",
+  "phase": "sans_trade",
+  "upcoming": true,
+  "window": {
+    "start": "2027-03-10T10:00:00+01:00",
+    "end": "2027-03-10T17:30:00+01:00"
+  },
+  "cumulative": {
+    "ticks": 0,
+    "usd_6e": 0.0,
+    "usd_m6e": 0.0
+  },
+  "separate_from_backtest": true
+}

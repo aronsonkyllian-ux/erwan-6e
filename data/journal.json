@@ -1,9 +1,13 @@
 {
-  "updated": "2026-12-09T19:39:24.388885+01:00",
+  "updated": "2026-12-09T21:20:05.386497+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
-  "note": "Journal papier prospectif. Les ordres sont figés avant la fenêtre et ne sont pas recalculés ensuite. Les résultats utilisent le fill conservateur. Ce n'est pas le backtest historique.",
+  "rules_change": {
+    "date": "2026-12-11",
+    "note": "À partir du 2026-12-11 : fenêtre 10:00–17:30, stop plancher 20 ticks, jours NFP, CPI, FOMC et BCE sautés en entier, setup tendance conditionnel (si cassure confirmée + retest du LVN côté VWAP). Le setup asiatique a été testé et n'est pas dans les ordres du jour. Les jours déjà figés ne sont pas réécrits."
+  },
+  "note": "Journal papier prospectif. Les ordres sont figés avant la fenêtre et ne sont pas recalculés ensuite. Les résultats utilisent le fill conservateur. Ce n'est pas le backtest historique. À partir du 2026-12-11 : fenêtre 10:00–17:30, stop plancher 20 ticks, jours NFP, CPI, FOMC et BCE sautés en entier, setup tendance conditionnel (si cassure confirmée + retest du LVN côté VWAP). Le setup asiatique a été testé et n'est pas dans les ordres du jour. Les jours déjà figés ne sont pas réécrits.",
   "days": [
     {
       "date": "2026-12-10",
@@ -340,6 +344,279 @@
       "window": {
         "start": "2027-02-04T09:00:00+01:00",
         "end": "2027-02-04T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-02-05",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "news",
+      "day_type_label": "News",
+      "reason": "Pas de trade : NFP (janvier) à 14:30 Paris.",
+      "reasons": [
+        "news"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-02-05T10:00:00+01:00",
+        "end": "2027-02-05T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-02-11",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "news",
+      "day_type_label": "News",
+      "reason": "Pas de trade : CPI US (janvier) à 14:30 Paris.",
+      "reasons": [
+        "news"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-02-11T10:00:00+01:00",
+        "end": "2027-02-11T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-03-05",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "news",
+      "day_type_label": "News",
+      "reason": "Pas de trade : NFP (février) à 14:30 Paris.",
+      "reasons": [
+        "news"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-03-05T10:00:00+01:00",
+        "end": "2027-03-05T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-03-10",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "news",
+      "day_type_label": "News",
+      "reason": "Pas de trade : CPI US (février) à 14:30 Paris.",
+      "reasons": [
+        "news"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-03-10T10:00:00+01:00",
+        "end": "2027-03-10T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-03-11",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "roll",
+      "day_type_label": "Roll",
+      "reason": "Pas de trade : roll 6EH27 → 6EM27.",
+      "reasons": [
+        "roll"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-03-11T10:00:00+01:00",
+        "end": "2027-03-11T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-03-17",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "news",
+      "day_type_label": "News",
+      "reason": "Pas de trade : Fed — FOMC à 19:00 Paris.",
+      "reasons": [
+        "news"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-03-17T10:00:00+01:00",
+        "end": "2027-03-17T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-03-18",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "news",
+      "day_type_label": "News",
+      "reason": "Pas de trade : BCE — décision et conférence à 14:15 Paris.",
+      "reasons": [
+        "news"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-09T21:20:05.386497+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-09T21:20:05.386497+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-11",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-03-18T10:00:00+01:00",
+        "end": "2027-03-18T17:30:00+01:00"
       },
       "cumulative": {
         "ticks": 0,
