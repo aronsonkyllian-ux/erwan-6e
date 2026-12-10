@@ -733,7 +733,159 @@
     drawNq();
   }
 
+  function parisToday() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+  function parisLong(dateStr) {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("fr-FR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+  function parisTime(stamp) {
+    if (stamp == null || stamp === "") return "";
+    const ms = Number(stamp) > 1e12 ? Number(stamp) : Number(stamp) * 1000;
+    if (!Number.isFinite(ms)) return "";
+    return new Date(ms).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+  }
+  function isSecondaryOrder(order) {
+    return order.role === "secondaire" || order.family === "asie" || String(order.setup || "").startsWith("asian_");
+  }
+  function dayPhase(day) {
+    if (!day) return "absent";
+    if (day.no_trade) return "sans_trade";
+    const now = Date.now();
+    const start = day.window && Date.parse(day.window.start);
+    const end = day.window && Date.parse(day.window.end);
+    if (day.results_locked && now >= (end || 0)) return "regle";
+    if (start && now < start) return "avant";
+    if (!end || now < end) return "en_cours";
+    return day.results_locked ? "regle" : "apres";
+  }
+  function fillsOf(day, order) {
+    return (day.results || []).filter((row) => String(row.id) === order.id || String(row.id).split("#")[0] === order.id);
+  }
+  function moneyOf(row, book) {
+    if (book === "nq") return { main: row.usd_nq, micro: row.usd_mnq, mainName: "NQ", microName: "MNQ" };
+    return { main: row.usd_6e, micro: row.usd_m6e, mainName: "6E", microName: "M6E" };
+  }
+  function sumBook(rows, book) {
+    let main = 0;
+    let micro = 0;
+    let any = false;
+    rows.forEach((row) => {
+      if (!row.filled) return;
+      const money = moneyOf(row, book);
+      if (money.main == null && money.micro == null) return;
+      any = true;
+      main += Number(money.main) || 0;
+      micro += Number(money.micro) || 0;
+    });
+    return { main, micro, any };
+  }
+  function stateOf(order, fills, phase) {
+    const filled = fills.filter((row) => row.filled);
+    if (filled.length) {
+      const pnl = filled.reduce((sum, row) => sum + (Number(row.usd_6e != null ? row.usd_6e : row.usd_nq) || 0), 0);
+      if (pnl > 0) return { label: "Gagné", kind: "win" };
+      if (pnl < 0) return { label: "Perdu", kind: "loss" };
+      return { label: "Déclenché", kind: "flat" };
+    }
+    const raw = ((fills[0] && fills[0].state) || "").toLowerCase();
+    if (/annul|invalid/.test(raw)) return { label: "Annulé", kind: "flat" };
+    if (phase === "regle" || phase === "apres") return { label: "Pas déclenché", kind: "flat" };
+    return { label: "En attente", kind: "wait" };
+  }
+  function levelText(order, pxFn) {
+    if (order.entry == null) return "conditionnel";
+    return pxFn(order.entry);
+  }
+  function tradeCard(order, day, phase, book, pxFn) {
+    const fills = fillsOf(day, order);
+    const state = stateOf(order, fills, phase);
+    const filled = fills.filter((row) => row.filled);
+    const lines = [
+      `<li>Sens : <b>${esc(order.direction || "—")}</b></li>`,
+      `<li>Entrée : <b>${esc(levelText(order, pxFn))}</b></li>`,
+      `<li>Stop : <b>${order.sl == null ? "—" : esc(pxFn(order.sl))}</b> · Objectif : <b>${order.tp == null ? "—" : esc(pxFn(order.tp))}</b></li>`,
+    ];
+    if (!filled.length && (phase === "avant" || phase === "en_cours")) {
+      lines.push(`<li>Résultat après 17:30, heure de Paris.</li>`);
+    }
+    filled.forEach((row) => {
+      const money = moneyOf(row, book);
+      const whenIn = parisTime(row.entry_t);
+      const whenOut = parisTime(row.exit_t);
+      lines.push(`<li>Déclenché${whenIn ? " à " + esc(whenIn) : ""} à <b>${esc(pxFn(row.entry))}</b></li>`);
+      lines.push(`<li>Sortie${whenOut ? " à " + esc(whenOut) : ""} à <b>${esc(pxFn(row.exit))}</b> · ${esc(row.state || "")}</li>`);
+      lines.push(`<li>Résultat : <b class="${cls(money.main)}">${usd(money.main)}</b> (${money.mainName}) · <b class="${cls(money.micro)}">${usd(money.micro)}</b> (${money.microName})</li>`);
+    });
+    return `<div class="trade">
+      <div class="trade-top"><b>${esc(order.label || order.setup || "Ordre")}</b><span class="state ${state.kind}">${esc(state.label)}</span></div>
+      <ul class="trade-lines">${lines.join("")}</ul>
+    </div>`;
+  }
+  function bookBlock(title, hint, day, orders, phase, book, pxFn, apart) {
+    const names = book === "nq" ? ["NQ", "MNQ"] : ["6E", "M6E"];
+    let body;
+    if (!day) {
+      body = `<p class="none-reason">Pas encore de journée au journal pour cette date.</p>`;
+    } else if (!orders.length) {
+      body = `<p class="none-reason">${esc(emptyCopy(day, book))}</p>`;
+    } else {
+      body = orders.map((order) => tradeCard(order, day, phase, book, pxFn)).join("");
+    }
+    const filled = orders.flatMap((order) => fillsOf(day || {}, order)).filter((row) => row.filled);
+    const total = sumBook(filled, book);
+    const pending = orders.length && (phase === "avant" || phase === "en_cours");
+    const totalLine = !day
+      ? ""
+      : `<p class="today-total">Total du jour : ${pending ? "pas encore" : usd(total.main)} (${names[0]}) · ${pending ? "pas encore" : usd(total.micro)} (${names[1]})</p>`;
+    return `<article class="today-book${apart ? " apart" : ""}"><h3>${esc(title)}</h3>${hint ? `<p class="today-when">${esc(hint)}</p>` : ""}${body}${totalLine}</article>`;
+  }
+  function emptyCopy(day, book) {
+    const reason = day.reason || day.day_type_label || "";
+    if (book === "6e-second" && /asiatique/i.test(reason) && !(day.orders || []).some(isSecondaryOrder)) {
+      return "Pas de trade. Jour de roll : le VAH/VAL asiatique du jour n'a pas été enregistré ce matin. Cette séance est déjà figée, on ne la réécrit pas.";
+    }
+    if (book === "6e-main" && (day.day_type === "roll" || /roll/i.test(reason))) {
+      return "Pas de trade. Jour de roll : on ne reprend pas les niveaux de la veille, ils sont ceux de l'autre échéance.";
+    }
+    if (day.no_trade || !(day.orders || []).length) {
+      const clean = String(reason).replace(/\s+/g, " ").trim();
+      return clean ? `Pas de trade. ${clean}` : "Pas de trade aujourd'hui.";
+    }
+    return "Pas de trade aujourd'hui.";
+  }
+  function renderToday() {
+    const box = $("#today");
+    if (!box) return;
+    if (!JOURNAL) {
+      box.innerHTML = `<article class="today-book"><h2>TRADES DU JOUR</h2><p class="none-reason">Journal indisponible.</p></article>`;
+      return;
+    }
+    const today = parisToday();
+    const day6 = (JOURNAL.days || []).find((day) => day.date === today);
+    const nqDays = (JOURNAL.nq && JOURNAL.nq.days) || [];
+    const dayNq = nqDays.find((day) => day.date === today);
+    const phase6 = dayPhase(day6);
+    const phaseNq = dayPhase(dayNq);
+    const mainOrders = ((day6 && day6.orders) || []).filter((order) => !isSecondaryOrder(order));
+    const asianOrders = ((day6 && day6.orders) || []).filter(isSecondaryOrder);
+    const nqOrders = (dayNq && dayNq.orders) || [];
+    const waiting = [phase6, phaseNq].some((phase, index) => {
+      const orders = index === 0 ? mainOrders.concat(asianOrders) : nqOrders;
+      return orders.length && (phase === "avant" || phase === "en_cours");
+    });
+    box.innerHTML = `
+      <div class="ph"><h2>TRADES DU JOUR</h2></div>
+      <p class="today-date">${esc(parisLong(today))}</p>
+      <p class="today-when">Heure de Paris. Les ordres du matin restent affichés ici. ${waiting ? "Le résultat en dollars arrive après 17:30." : ""}</p>
+      ${bookBlock("6E · livre principal", "Règles d'Erwan", day6, mainOrders, phase6, "6e", px, false)}
+      ${bookBlock("6E · livre secondaire", "VAH/VAL asiatique", day6, asianOrders, phase6, "6e-second", px, false)}
+      ${bookBlock("Nasdaq", "Livre à part : ce total n'est pas ajouté au 6E.", dayNq, nqOrders, phaseNq, "nq", nqPx, true)}`;
+  }
+
   function renderAll() {
+    renderToday();
     renderTape();
     renderStatus();
     renderWeek();

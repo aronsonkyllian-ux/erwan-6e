@@ -196,6 +196,8 @@ def _results_from_sim(orders, trades, states, tick):
             "usd_m6e": trade["net_usd_m6e"],
             "entry": price_of(trade["entry"], tick),
             "exit": price_of(trade["exit"], tick),
+            "entry_t": trade.get("entry_t"),
+            "exit_t": trade.get("exit_t"),
             "sl": price_of(trade["sl"], tick),
             "tp": price_of(trade["tp"], tick),
         })
@@ -285,22 +287,26 @@ def _freeze_from_plan(day, plan, now):
     raw = plan.get("orders") or []
     mode = plan.get("mode") or "inconnu"
     text = plan.get("text") or ""
-    if mode in ("roll", "ferme", "trop_courte"):
+    if mode in ("ferme", "trop_courte"):
         orders = []
     else:
         # La tendance n'est pas figée avec un prix : le règlement rejoue le scan.
+        # Un roll retire déjà les niveaux de l'autre échéance du plan. Les ordres
+        # qui restent (VAH/VAL asiatique du jour) sont conservés. On n'ajoute pas
+        # la règle de tendance Erwan : elle dépend du profil de la veille.
         orders = [_public_order(order) for order in raw if order.get("preplace")]
-        rule = plan.get("trend_rule")
-        if rule:
-            rule = dict(rule)
-            rule.setdefault("role", "principale")
-            rule.setdefault("role_label", "Stratégie principale")
-            orders = [rule] + orders
+        if mode != "roll":
+            rule = plan.get("trend_rule")
+            if rule:
+                rule = dict(rule)
+                rule.setdefault("role", "principale")
+                rule.setdefault("role_label", "Stratégie principale")
+                orders = [rule] + orders
         orders.sort(key=_result_rank)
     no_trade = len(orders) == 0
     doc = _base(
         day, now, mode, MODE_LABEL.get(mode, mode),
-        text if no_trade else None,
+        text or None,
         [mode] if no_trade else [],
         no_trade, orders,
     )
@@ -489,6 +495,8 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
                             "usd_m6e": trade["net_usd_m6e"],
                             "entry": price_of(trade["entry"], tick),
                             "exit": price_of(trade["exit"], tick),
+                            "entry_t": trade.get("entry_t"),
+                            "exit_t": trade.get("exit_t"),
                             "sl": price_of(trade["sl"], tick),
                             "tp": price_of(trade["tp"], tick),
                         })
