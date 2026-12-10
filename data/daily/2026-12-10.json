@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-10",
+  "paper": true,
+  "fill": "conservative",
+  "day_type": "roll",
+  "day_type_label": "Roll",
+  "reason": "Roll 6EZ26 → 6EH27 : les niveaux d'Erwan de l'autre échéance ne sont pas repris. Stratégie secondaire : 1 ordre(s) VAH/VAL asiatique(s) du jour. Annonce au calendrier (CPI US (novembre)) : la séance n'est pas sautée.",
+  "reasons": [
+    "roll"
+  ],
+  "no_trade": true,
+  "orders_frozen": true,
+  "frozen_at": "2026-12-10T08:56:12.793833+01:00",
+  "orders": [],
+  "results": [],
+  "results_locked": true,
+  "results_provisional": false,
+  "settled_at": "2026-12-10T08:56:12.793833+01:00",
+  "daily": {
+    "ticks": 0,
+    "usd_6e": 0.0,
+    "usd_m6e": 0.0,
+    "n_orders": 0,
+    "n_filled": 0
+  },
+  "rules_from": "2026-12-10",
+  "phase": "sans_trade",
+  "upcoming": false,
+  "window": {
+    "start": "2026-12-10T10:00:00+01:00",
+    "end": "2026-12-10T17:30:00+01:00"
+  },
+  "cumulative": {
+    "ticks": 0,
+    "usd_6e": 0.0,
+    "usd_m6e": 0.0
+  },
+  "separate_from_backtest": true
+}
