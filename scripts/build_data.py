@@ -23,6 +23,7 @@ from engine.journal import update_journal  # noqa: E402
 
 DATA = ROOT / "data"
 SYMBOL = "6E=F"
+NQ_SYMBOL = "NQ=F"
 
 
 def _flatten(frame):
@@ -32,9 +33,9 @@ def _flatten(frame):
     return frame
 
 
-def _download(interval, period):
+def _download(interval, period, symbol=SYMBOL):
     frame = yf.download(
-        SYMBOL,
+        symbol,
         period=period,
         interval=interval,
         auto_adjust=False,
@@ -42,7 +43,7 @@ def _download(interval, period):
         threads=False,
     )
     if frame is None or len(frame) == 0:
-        raise RuntimeError(f"Yahoo n'a rien renvoyé pour {SYMBOL} {interval} {period}")
+        raise RuntimeError(f"Yahoo n'a rien renvoyé pour {symbol} {interval} {period}")
     frame = _flatten(frame)
     if getattr(frame.index, "tz", None) is None:
         frame.index = frame.index.tz_localize("America/New_York")
@@ -95,9 +96,9 @@ def _merge(old, new):
     return [merged[stamp] for stamp in sorted(merged)]
 
 
-def _write_bars(path, interval, bars):
+def _write_bars(path, interval, bars, symbol=SYMBOL):
     payload = {
-        "symbol": SYMBOL,
+        "symbol": symbol,
         "interval": interval,
         "source": "Yahoo Finance",
         "updated": datetime.now(timezone.utc).isoformat(),
@@ -160,6 +161,33 @@ def main():
     dec10 = next((day for day in journal["days"] if day["date"] == "2026-12-10"), None)
     if dec10:
         print("10 déc.", dec10["phase"], dec10["day_type"], dec10["reason"])
+    _publish_nq()
+
+
+def _publish_nq():
+    from engine.nq import load_nq_config, publish_nq
+
+    print("Téléchargement Yahoo Finance NQ=F…")
+    try:
+        fresh = _download("5m", "60d", NQ_SYMBOL)
+    except Exception as error:
+        print("NQ non mis à jour :", error)
+        return
+    if not _volume_ok(fresh):
+        print("NQ non mis à jour : volume 5 min vide.")
+        return
+    path = DATA / "nq_bars_5m.json"
+    bars = _merge(_load(path), fresh)
+    _write_bars(path, "5m", bars, NQ_SYMBOL)
+    print(f"NQ : {len(bars)} barres 5 min.")
+    book, snapshot = publish_nq(bars, load_nq_config())
+    plan = (snapshot or {}).get("plan") or {}
+    print(
+        "Journal NQ :",
+        len(book["days"]), "jours, cumul",
+        book["cumulative"]["usd_nq"], "$ NQ, plan",
+        plan.get("date"), plan.get("mode"), "ordres", len(plan.get("orders") or []),
+    )
 
 
 if __name__ == "__main__":

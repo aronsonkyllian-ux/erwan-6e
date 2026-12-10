@@ -178,6 +178,22 @@ def money_m6e(ticks_6e, commission):
     return cents / 100.0
 
 
+def money_nq(ticks, commission):
+    """PnL net pour 1×NQ. 1 tick = 0,25 point = 5 $."""
+    cents = int(ticks) * 500 - 2 * int(round(float(commission) * 100))
+    return cents / 100.0
+
+
+def money_mnq(ticks, commission):
+    """PnL net pour 1×MNQ. Même tick 0,25, valeur 0,50 $."""
+    cents = int(ticks) * 50 - 2 * int(round(float(commission) * 100))
+    return cents / 100.0
+
+
+def _is_nq(cfg):
+    return (cfg or {}).get("instrument") == "nq"
+
+
 def ingest(raw_bars, tick):
     dedup = {}
     for bar in raw_bars or []:
@@ -1003,8 +1019,14 @@ def stop_exit(direction, stop, mode, slip):
 def _trade_from(position, exit_tick, reason, stamp, cfg):
     pnl = (exit_tick - position["entry"]) * position["dir"]
     risk = abs(position["entry"] - position["sl"])
-    net6 = money_6e(pnl, cfg["commission_6e"])
-    netm = money_m6e(pnl, cfg["commission_m6e"])
+    if _is_nq(cfg):
+        net6 = money_nq(pnl, cfg["commission_6e"])
+        netm = money_mnq(pnl, cfg["commission_m6e"])
+        tick_value = 5.0
+    else:
+        net6 = money_6e(pnl, cfg["commission_6e"])
+        netm = money_m6e(pnl, cfg["commission_m6e"])
+        tick_value = 6.25
     return {
         "id": position["id"],
         "setup": position["setup"],
@@ -1019,7 +1041,7 @@ def _trade_from(position, exit_tick, reason, stamp, cfg):
         "pnl_ticks": int(pnl),
         "net_usd_6e": net6,
         "net_usd_m6e": netm,
-        "net_r": (net6 / (risk * 6.25)) if risk else 0.0,
+        "net_r": (net6 / (risk * tick_value)) if risk else 0.0,
         "gross_r": (pnl / risk) if risk else 0.0,
         "risk_ticks": int(risk),
         "entry_t": position["entry_t"],
@@ -1409,7 +1431,7 @@ def simulate(orders, bars, cfg, mode, window, blackouts, allow_flatten):
             "tp": pos["tp"],
             "mark": last["c"],
             "pnl_ticks": int(pnl),
-            "net_usd_6e": money_6e(pnl, cfg["commission_6e"]),
+            "net_usd_6e": money_nq(pnl, cfg["commission_6e"]) if _is_nq(cfg) else money_6e(pnl, cfg["commission_6e"]),
             "entry_t": pos["entry_t"],
             "status": "open",
         }
@@ -1531,6 +1553,8 @@ def window_bounds(day, cfg):
 
 
 def blackouts_for(day, cfg):
+    if cfg.get("apply_news_blackout", True) is False:
+        return []
     tz = ZoneInfo(cfg["timezone"])
     spans = []
     for event in events_on(day):
@@ -1712,8 +1736,8 @@ def _export_order(order, tick, cfg):
             "risk_ticks": side["risk"],
             "reward_ticks": side["reward"],
             "rr": round(side["rr"], 2),
-            "risk_usd_6e": round(side["risk"] * 6.25, 2),
-            "risk_usd_m6e": round(money_m6e(-side["risk"], 0) * -1, 2),
+            "risk_usd_6e": round(side["risk"] * (5.0 if _is_nq(cfg) else 6.25), 2),
+            "risk_usd_m6e": round((money_mnq(-side["risk"], 0) if _is_nq(cfg) else money_m6e(-side["risk"], 0)) * -1, 2),
             "node": price_of(side["node"], tick),
         }
 
@@ -1731,8 +1755,8 @@ def _export_order(order, tick, cfg):
         "risk_ticks": order.get("risk"),
         "reward_ticks": order.get("reward"),
         "rr": round(order["rr"], 2) if order.get("rr") is not None else None,
-        "risk_usd_6e": round(order["risk"] * 6.25, 2) if order.get("risk") else None,
-        "risk_usd_m6e": round(abs(money_m6e(-order["risk"], 0)), 2) if order.get("risk") else None,
+        "risk_usd_6e": round(order["risk"] * (5.0 if _is_nq(cfg) else 6.25), 2) if order.get("risk") else None,
+        "risk_usd_m6e": round(abs(money_mnq(-order["risk"], 0) if _is_nq(cfg) else money_m6e(-order["risk"], 0)), 2) if order.get("risk") else None,
         "confluence": [
             {"name": hit["name"], "price": price_of(hit["p"], tick), "ticks": hit["ticks"]}
             for hit in order.get("confluence") or []
@@ -1764,15 +1788,28 @@ def _export_order(order, tick, cfg):
         risk = order.get("risk") or 0
         slip = int(cfg["stop_slippage_ticks"])
         if risk:
-            win = money_6e(reward, cfg["commission_6e"])
-            loss = abs(money_6e(-(risk + slip), cfg["commission_6e"]))
+            if _is_nq(cfg):
+                win = money_nq(reward, cfg["commission_6e"])
+                loss = abs(money_nq(-(risk + slip), cfg["commission_6e"]))
+                win_m = money_mnq(reward, cfg["commission_m6e"])
+                loss_m = abs(money_mnq(-(risk + slip), cfg["commission_m6e"]))
+                gross_m = abs(money_mnq(-risk, 0))
+            else:
+                win = money_6e(reward, cfg["commission_6e"])
+                loss = abs(money_6e(-(risk + slip), cfg["commission_6e"]))
+                win_m = money_m6e(reward, cfg["commission_m6e"])
+                loss_m = abs(money_m6e(-(risk + slip), cfg["commission_m6e"]))
+                gross_m = abs(money_m6e(-risk, 0))
             view["rr_net_6e"] = round(win / loss, 2) if loss else None
             view["win_usd_6e"] = round(win, 2)
             view["loss_usd_6e_cons"] = round(loss, 2)
-            win_m = money_m6e(reward, cfg["commission_m6e"])
-            loss_m = abs(money_m6e(-(risk + slip), cfg["commission_m6e"]))
             view["rr_net_m6e"] = round(win_m / loss_m, 2) if loss_m else None
-            view["risk_usd_m6e"] = round(abs(money_m6e(-risk, 0)), 2)
+            view["risk_usd_m6e"] = round(gross_m, 2)
+            if _is_nq(cfg):
+                view["risk_usd_nq"] = view.get("risk_usd_6e")
+                view["risk_usd_mnq"] = view.get("risk_usd_m6e")
+                view["win_usd_nq"] = view["win_usd_6e"]
+                view["loss_usd_nq_cons"] = view["loss_usd_6e_cons"]
     return view
 
 

@@ -22,7 +22,7 @@
     <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff6a00"/></linearGradient></defs><path d="M32 4 56 18v28L32 60 8 46V18z" fill="none" stroke="url(#lg)" stroke-width="4"/><path d="M18 42V22h12l10 20V22" fill="none" stroke="url(#lg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <div>
       <h1>6E <span>ERWAN</span></h1>
-      <div class="sub">EURO FX · PROFIL · ORDRES · JOURNAL</div>
+      <div class="sub">EURO FX · NASDAQ PAPIER</div>
     </div>
   </div>
   <div class="top-right">
@@ -37,6 +37,7 @@
   <button data-tab="backtest"><kbd>F4</kbd>BACKTEST</button>
   <button data-tab="journal"><kbd>F5</kbd>JOURNAL</button>
   <button data-tab="regles"><kbd>F6</kbd>RÈGLES</button>
+  <button data-tab="nq"><kbd>F7</kbd>NQ</button>
   <div class="clock" id="clock"></div>
 </nav>
 <div id="stale" class="stale" hidden></div>
@@ -47,9 +48,11 @@
   <section class="tab" id="tab-backtest"></section>
   <section class="tab" id="tab-journal"></section>
   <section class="tab" id="tab-regles"></section>
+  <section class="tab" id="tab-nq"></section>
   <footer class="foot">
     Aide à la lecture, pas un conseil en investissement. Aucun ordre n'est envoyé à un courtier.
-    6E : tick 0,00005 = 6,25 $. M6E : tick 0,0001 = 1,25 $. Heures de Paris.
+    6E : tick 0,00005 = 6,25 $. M6E : tick 0,0001 = 1,25 $.
+    NQ : tick 0,25 = 5 $. MNQ : tick 0,25 = 0,50 $. Heures de Paris.
     Données Yahoo Finance <span class="mono">6E=F</span>, recalculées par GitHub Actions. <span id="gen"></span>
   </footer>
 </main>
@@ -60,6 +63,7 @@
   <button data-tab="backtest"><svg viewBox="0 0 24 24"><path d="M4 16l4-5 4 3 6-7"/></svg>Backtest</button>
   <button data-tab="journal"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Journal</button>
   <button data-tab="regles"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16h.01"/></svg>Règles</button>
+  <button data-tab="nq"><svg viewBox="0 0 24 24"><path d="M4 16l5-6 4 3 7-8"/></svg>NQ</button>
 </nav>
 <script src="vendor/lightweight-charts.js"></script>
 <script src="engine.js"></script>

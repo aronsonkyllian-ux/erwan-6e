@@ -41,7 +41,21 @@ Les **fermetures** sont des jours sans trade. Les annonces à fort impact (NFP, 
 
 **10 décembre 2026** est un roll **6EZ26 → 6EH27** et un CPI US à 14:30 Paris. Le gel « sans trade » posé avant l'ouverture est retiré : les ordres du jour se figent le matin, une fois le profil asiatique connu, sans reprendre le profil de 6EZ26.
 
-`data/journal.json` reprend toutes les lignes (date, type de jour, ordres, remplis ou non, ticks, dollars 6E et M6E, total du jour, cumul, motif).
+`data/journal.json` reprend toutes les lignes 6E (date, type de jour, ordres, remplis ou non, ticks, dollars 6E et M6E, total du jour, cumul, motif). La clé `nq` est un second livre, au cumul séparé : dollars `usd_nq` et `usd_mnq`, pas additionnés au total 6E. Le récap du soir lit ce fichier.
+
+## Nasdaq (NQ), papier seulement
+
+Onglet **NQ**. Future E-mini Nasdaq-100, données Yahoo `NQ=F` en 5 minutes. Même moteur que la stratégie principale 6E (rotation, POC, VAL/VAH, retest LVN), sans le matin asiatique et **sans backtest** : on juge sur les séances à partir du 10 décembre 2026.
+
+| | NQ | MNQ |
+|---|---|---|
+| Tick | 0,25 point | 0,25 point |
+| Valeur | 5 $ | 0,50 $ |
+| Frais aller-retour, 1 contrat | 3 $ | 1,20 $ |
+
+Fenêtre 10:00–17:30 Paris. Jours d'annonce tradés. Fill conservateur identique au 6E (1 tick de traversée, stop prioritaire dans la barre, 1 tick de glissement, jusqu'à 3 reprises par niveau, une seule position ouverte). Au roll (lundi de la semaine du 3e vendredi, quatre jours avant l'échéance), le profil de l'autre échéance n'est pas repris. Décembre 2026 : roll le 14, de NQZ26 vers NQH27.
+
+Stop plancher **272 ticks** (68 points, 1 360 $ sur 1×NQ). Le plancher 6E est 20 ticks, soit environ 16 % de la médiane d'amplitude journalière Yahoo sur 2 ans (122,5 ticks). La médiane NQ sur la même fenêtre est 415,25 points, soit 1 661 ticks. 20 × 1 661 / 122,5 = 271 ticks, arrondi au multiple de 4 : 272. Les autres distances du moteur (stop max, objectif max, pas du profil) sont multipliées par 272/20. Ce chiffre n'a pas été choisi en regardant un P&L : il n'y a pas de backtest NQ.
 
 ## Backtest
 

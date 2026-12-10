@@ -561,5 +561,8 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
             "usd_m6e": round(cumm, 2),
         },
     }
+    previous = _load(journal_path)
+    if previous and "nq" in previous:
+        journal["nq"] = previous["nq"]
     _write(journal_path, journal)
     return journal
