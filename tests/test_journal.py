@@ -24,6 +24,75 @@ def _cfg():
     return cfg
 
 
+class RollFreezeTests(unittest.TestCase):
+    def test_roll_day_keeps_the_asian_order(self):
+        cfg = _cfg()
+        cfg["trading_window"] = {"start": "10:00", "end": "17:30"}
+        # 14 déc. 2026 08:30 Paris, avant 10:00, après la fin du profil asiatique.
+        now = datetime(2026, 12, 14, 7, 30, tzinfo=timezone.utc)
+        order = {
+            "id": "asian_val-1", "setup": "asian_val", "label": "VAL asiatique",
+            "direction": "ACHAT", "entry": 1.08, "sl": 1.07, "tp": 1.09,
+            "preplace": True, "family": "asie", "role": "secondaire",
+            "role_label": "Stratégie secondaire",
+        }
+        plan = {
+            "date": "2026-12-14", "mode": "roll",
+            "text": "Roll 6EH27 → 6EM27. Stratégie secondaire : 1 ordre(s) VAH/VAL asiatique(s) du jour.",
+            "orders": [order],
+            "trend_rule": {
+                "id": "trend-rule", "setup": "lvn", "label": "Retest LVN",
+                "direction": "ACHAT", "trend": True, "replay": True, "preplace": False,
+            },
+        }
+        bars = [{"t": int(datetime(2026, 12, 14, 7, 5, tzinfo=timezone.utc).timestamp()),
+                 "o": 1.08, "h": 1.081, "l": 1.079, "c": 1.08, "v": 10}]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            update_journal(
+                {"plans": [plan]}, bars, cfg, now=now,
+                daily_dir=root / "daily", journal_path=root / "journal.json",
+            )
+            saved = json.loads((root / "daily" / "2026-12-14.json").read_text())
+            self.assertFalse(saved["no_trade"])
+            self.assertEqual(len(saved["orders"]), 1)
+            self.assertEqual(saved["orders"][0]["setup"], "asian_val")
+            self.assertFalse(any(item.get("setup") == "lvn" for item in saved["orders"]))
+            self.assertFalse(saved["results_locked"])
+
+    def test_already_frozen_empty_roll_is_not_rewritten(self):
+        cfg = _cfg()
+        cfg["trading_window"] = {"start": "10:00", "end": "17:30"}
+        now = datetime(2026, 12, 10, 15, 5, tzinfo=timezone.utc)  # 16:05 Paris, séance en cours
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            daily = root / "daily"
+            daily.mkdir()
+            frozen = {
+                "date": "2026-12-10", "no_trade": True, "orders_frozen": True, "orders": [],
+                "day_type": "roll", "reason": "Roll, ordre asiatique non enregistré.",
+                "results_locked": True, "results": [], "frozen_at": "2026-12-10T08:56:12+01:00",
+                "daily": {"ticks": 0, "usd_6e": 0.0, "usd_m6e": 0.0, "n_orders": 0, "n_filled": 0},
+            }
+            (daily / "2026-12-10.json").write_text(json.dumps(frozen), encoding="utf-8")
+            plan = {
+                "date": "2026-12-10", "mode": "roll", "text": "ne doit pas remplacer",
+                "orders": [{
+                    "id": "asian_val-1", "setup": "asian_val", "label": "VAL asiatique",
+                    "direction": "ACHAT", "entry": 1.08, "sl": 1.07, "tp": 1.09,
+                    "preplace": True, "family": "asie",
+                }],
+            }
+            update_journal(
+                {"plans": [plan]}, [], cfg, now=now,
+                daily_dir=daily, journal_path=root / "journal.json",
+            )
+            again = json.loads((daily / "2026-12-10.json").read_text())
+            self.assertEqual(again["orders"], [])
+            self.assertTrue(again["no_trade"])
+            self.assertEqual(again["frozen_at"], "2026-12-10T08:56:12+01:00")
+
+
 class CalendarBlockTests(unittest.TestCase):
     def test_news_and_roll_do_not_block_the_session(self):
         block = paper_block(__import__("datetime").date(2026, 12, 10), build_rolls())

@@ -41,7 +41,9 @@ Les **fermetures** sont des jours sans trade. Les annonces à fort impact (NFP, 
 
 **10 décembre 2026** est un roll **6EZ26 → 6EH27** et un CPI US à 14:30 Paris. Le gel « sans trade » posé avant l'ouverture est retiré : les ordres du jour se figent le matin, une fois le profil asiatique connu, sans reprendre le profil de 6EZ26.
 
-`data/journal.json` reprend toutes les lignes 6E (date, type de jour, ordres, remplis ou non, ticks, dollars 6E et M6E, total du jour, cumul, motif). La clé `nq` est un second livre, au cumul séparé : dollars `usd_nq` et `usd_mnq`, pas additionnés au total 6E. Le récap du soir lit ce fichier.
+`data/journal.json` reprend toutes les lignes 6E (date, type de jour, ordres, remplis ou non, ticks, dollars 6E et M6E, total du jour, cumul, motif). La clé `nq` est un second livre, au cumul séparé : dollars `usd_nq` et `usd_mnq`, pas additionnés au total 6E. Le récap du soir lit ce fichier. Le bloc **Trades du jour**, en haut de la page, lit la journée du jour dans `days` et dans `nq.days`.
+
+Un jour de roll garde les ordres du jour qui ne dépendent pas de l'autre échéance (le VAH/VAL asiatique). Le 10 décembre 2026 a été figé à 08:56 sans cet ordre : la séance avait déjà commencé, le gel n'est pas réécrit.
 
 ## Nasdaq (NQ), papier seulement
 
