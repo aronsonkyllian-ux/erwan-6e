@@ -28,7 +28,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python -m unittest tests.test_engine tests.test_journal
+      - run: python -m unittest tests.test_engine tests.test_journal tests.test_nq
       - run: python scripts/build_data.py
       - name: Commit et pousser
         run: |

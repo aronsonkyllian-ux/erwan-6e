@@ -1,0 +1,152 @@
+{
+  "updated": "2026-12-10T01:52:01.461207+01:00",
+  "paper_start": "2026-12-10",
+  "fill": "conservative",
+  "separate_from_backtest": true,
+  "rules_change": {
+    "date": "2026-12-10",
+    "note": "À partir du 2026-12-10 : frais 3 $ l'aller-retour sur 1 contrat 6E (1,5 $ par côté). Stratégie principale : règles d'Erwan (stop plancher 272 ticks, fenêtre 10:00–17:30, rotation et retest LVN). Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. Jusqu'à 3 trades par niveau et par jour, une seule position ouverte à la fois. Les jours de news (NFP, CPI, FOMC, BCE) sont tradés. Au roll, le profil de l'autre échéance n'est pas repris. Les séances déjà commencées ne sont pas réécrites."
+  },
+  "note": "Journal papier prospectif. Les ordres sont figés avant la fenêtre et ne sont pas recalculés ensuite. Les résultats utilisent le fill conservateur. Ce n'est pas le backtest historique. À partir du 2026-12-10 : frais 3 $ l'aller-retour sur 1 contrat 6E (1,5 $ par côté). Stratégie principale : règles d'Erwan (stop plancher 272 ticks, fenêtre 10:00–17:30, rotation et retest LVN). Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. Jusqu'à 3 trades par niveau et par jour, une seule position ouverte à la fois. Les jours de news (NFP, CPI, FOMC, BCE) sont tradés. Au roll, le profil de l'autre échéance n'est pas repris. Les séances déjà commencées ne sont pas réécrites.",
+  "days": [
+    {
+      "date": "2026-12-10",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "indefini",
+      "day_type_label": "Indéfini",
+      "reason": null,
+      "reasons": [],
+      "no_trade": false,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-10T01:52:01.461207+01:00",
+      "orders": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+          "direction": "ACHAT",
+          "trend": true,
+          "replay": true,
+          "conditional": true,
+          "preplace": false,
+          "family": "tendance",
+          "role": "principale",
+          "role_label": "Stratégie principale",
+          "notes": [
+            "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
+            "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+          ]
+        }
+      ],
+      "results": [],
+      "results_locked": false,
+      "results_provisional": false,
+      "settled_at": null,
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 1,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-10",
+      "phase": "fige",
+      "upcoming": false,
+      "window": {
+        "start": "2026-12-10T10:00:00+01:00",
+        "end": "2026-12-10T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2026-12-25",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "ferme",
+      "day_type_label": "Marché fermé",
+      "reason": "Pas de trade : Marché fermé.",
+      "reasons": [
+        "ferme"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-10T01:52:01.461207+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-10T01:52:01.461207+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-10",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2026-12-25T10:00:00+01:00",
+        "end": "2026-12-25T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2027-01-01",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "ferme",
+      "day_type_label": "Marché fermé",
+      "reason": "Pas de trade : Marché fermé.",
+      "reasons": [
+        "ferme"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-10T01:52:01.461207+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-10T01:52:01.461207+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-10",
+      "phase": "sans_trade",
+      "upcoming": true,
+      "window": {
+        "start": "2027-01-01T10:00:00+01:00",
+        "end": "2027-01-01T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    }
+  ],
+  "cumulative": {
+    "ticks": 0,
+    "usd_6e": 0.0,
+    "usd_m6e": 0.0
+  }
+}

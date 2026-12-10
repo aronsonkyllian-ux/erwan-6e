@@ -9,9 +9,10 @@
   const hm = (iso) => iso ? new Date(iso).toLocaleString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
   const usd = (value) => value == null ? "—" : (value > 0 ? "+" : value < 0 ? "−" : "") + nf(Math.abs(value), 2) + " $";
   const cls = (value) => value == null ? "mut" : value > 0 ? "up" : value < 0 ? "dn" : "mut";
-  const TABS = ["semaine", "seance", "ordres", "backtest", "journal", "regles"];
+  const TABS = ["semaine", "seance", "ordres", "backtest", "journal", "regles", "nq"];
   let SITE = null;
   let JOURNAL = null;
+  let NQ = null;
   let BARS = null;
   let LIVE = null;
   let planDate = null;
@@ -25,10 +26,11 @@
       if (tab === "semaine") drawWeek();
       if (tab === "seance") drawSession();
       if (tab === "backtest") drawEquity();
+      if (tab === "nq") drawNq();
     });
   }
   document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => show(button.dataset.tab)));
-  const keys = { F1: "semaine", F2: "seance", F3: "ordres", F4: "backtest", F5: "journal", F6: "regles" };
+  const keys = { F1: "semaine", F2: "seance", F3: "ordres", F4: "backtest", F5: "journal", F6: "regles", F7: "nq" };
   addEventListener("keydown", (event) => { if (keys[event.key]) { event.preventDefault(); show(keys[event.key]); } });
 
   function clock() {
@@ -51,6 +53,7 @@
     const item = `<span class="tk"><b>6E</b><span class="px">${px(quote.last)}</span><span class="${cls(quote.change)}">${quote.change == null ? "" : (quote.change >= 0 ? "▲ " : "▼ ") + px(quote.change)}</span></span>`
       + `<span class="tk"><b>${esc(contract)}</b><span class="px">tick 6,25 $</span></span>`
       + `<span class="tk"><b>M6E</b><span class="px">tick 1,25 $</span></span>`
+      + (NQ && NQ.quote ? `<span class="tk"><b>NQ</b><span class="px">${nqPx(NQ.quote.last)}</span></span><span class="tk"><b>MNQ</b><span class="px">tick 0,50 $</span></span>` : "");
       + `<span class="tk"><b>ROLL</b><span class="px">${esc((SITE.contract || {}).next_roll || "—")} → ${esc((SITE.contract || {}).next_to || "")}</span></span>`;
     $("#tape").innerHTML = item + item + item + item;
   }
@@ -77,7 +80,10 @@
     });
   }
 
-  function chartOptions(el) {
+  function chartOptions(el, format) {
+    const priceFormatter = format
+      ? (price) => Number(price).toLocaleString("fr-FR", { minimumFractionDigits: format.precision, maximumFractionDigits: format.precision })
+      : px;
     return {
       layout: { background: { color: "#0b0c10" }, textColor: "#8a909e", fontFamily: "IBM Plex Mono, ui-monospace, monospace" },
       grid: { vertLines: { color: "#161a23" }, horzLines: { color: "#161a23" } },
@@ -89,7 +95,7 @@
       },
       localization: {
         locale: "fr-FR",
-        priceFormatter: (price) => px(price),
+        priceFormatter,
         timeFormatter: (time) => new Date(time * 1000).toLocaleString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
       },
       width: el.clientWidth || 640,
@@ -98,15 +104,17 @@
   }
 
   const charts = {};
-  function mount(id, candles, extras) {
+  function mount(id, candles, extras, format) {
     const el = document.getElementById(id);
     if (!el || !window.LightweightCharts || !candles || !candles.length) return null;
     if (charts[id]) { charts[id].remove(); charts[id] = null; }
-    const chart = LightweightCharts.createChart(el, chartOptions(el));
+    const chart = LightweightCharts.createChart(el, chartOptions(el, format));
     const series = chart.addCandlestickSeries({
       upColor: "#21d07a", downColor: "#ff4d5e", borderUpColor: "#21d07a", borderDownColor: "#ff4d5e",
       wickUpColor: "#21d07a", wickDownColor: "#ff4d5e",
-      priceFormat: { type: "price", precision: 5, minMove: 0.00005 },
+      priceFormat: format
+        ? { type: "price", precision: format.precision, minMove: format.minMove }
+        : { type: "price", precision: 5, minMove: 0.00005 },
     });
     series.setData(candles.map((bar) => ({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close })));
     const volume = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol" });
@@ -603,7 +611,7 @@
           <div class="kpi"><span>Cumul M6E</span><b class="${cls(cum.usd_m6e)}">${usd(cum.usd_m6e)}</b></div>
           <div class="kpi"><span>Jours au journal</span><b>${(book.days || []).length}</b></div>
         </div>
-        <div class="note">${esc(book.note || "")} ${esc((book.rules_change || {}).note || "")} Les marchés fermés restent sans trade. Les annonces sont affichées et la séance est tradée. Au roll, le profil de l'autre échéance n'est pas repris. Changement de règles : ${esc((book.rules_change || {}).date || "2026-12-10")}.</div>
+        <div class="note">${esc(book.note || "")} ${esc((book.rules_change || {}).note || "")} Les marchés fermés restent sans trade. Les annonces sont affichées et la séance est tradée. Au roll, le profil de l'autre échéance n'est pas repris. Changement de règles : ${esc((book.rules_change || {}).date || "2026-12-10")}. Le Nasdaq est un livre à part (onglet NQ), son résultat n'est pas dans ce cumul.</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>Remplis</th><th>Ticks</th><th>6E</th><th>M6E</th><th>Cumul 6E</th><th>Phase</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>`;
   }
@@ -644,6 +652,87 @@
       </article>`;
   }
 
+  function nqPx(value) {
+    return value == null ? "—" : Number(value).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function nqBook() {
+    return (JOURNAL && JOURNAL.nq) || (NQ && NQ.book) || null;
+  }
+  function drawNq() {
+    const chart = (NQ && NQ.chart) || {};
+    const levels = chart.levels || {};
+    const lines = [];
+    if (levels.poc != null) lines.push({ price: levels.poc, color: "#ffb000", title: "POC J-1" });
+    if (levels.vah != null) lines.push({ price: levels.vah, color: "#b18cff", title: "VAH" });
+    if (levels.val != null) lines.push({ price: levels.val, color: "#b18cff", title: "VAL", style: 2 });
+    const plan = (NQ && NQ.plan) || {};
+    (plan.orders || []).forEach((order) => {
+      if (order.entry != null) lines.push({ price: order.entry, color: "#5aa9ff", title: "E", style: 2 });
+      if (order.sl != null) lines.push({ price: order.sl, color: "#ff4d5e", title: "SL", style: 2 });
+      if (order.tp != null) lines.push({ price: order.tp, color: "#21d07a", title: "TP", style: 2 });
+    });
+    if (chart.vwap) lines.push({ kind: "vwap", points: chart.vwap });
+    mount("nq-chart", chart.candles || [], lines, { precision: 2, minMove: 0.25 });
+  }
+  function renderNq() {
+    const book = nqBook();
+    const plan = (NQ && NQ.plan) || {};
+    const scale = (NQ && NQ.min_stop) || (book && book.min_stop_scale) || {};
+    if (!book && !NQ) {
+      $("#tab-nq").innerHTML = `<article class="panel">Livre NQ indisponible.</article>`;
+      return;
+    }
+    const frozen = ((book && book.days) || []).find((day) => day.date === plan.date);
+    const list = (frozen && frozen.orders && frozen.orders.length) ? frozen.orders : (plan.orders || []);
+    const orders = list.map((order) => {
+      const risk = order.risk_usd_nq != null ? order.risk_usd_nq : order.risk_usd_6e;
+      const micro = order.risk_usd_mnq != null ? order.risk_usd_mnq : order.risk_usd_m6e;
+      const priced = order.entry != null;
+      return `<article class="order ${order.direction === "ACHAT" ? "long" : order.direction === "VENTE" ? "short" : "wait"}">
+        <div class="sig-h"><div><span class="dir">${esc(order.direction || "")}</span> <b>${esc(order.label)}</b></div><span class="meta">stratégie principale${order.trend ? " · conditionnel" : ""}</span></div>
+        ${priced ? `<div class="chips" style="margin-top:8px">
+          <span class="chip">Entrée <b>${nqPx(order.entry)}</b></span>
+          <span class="chip">SL <b>${nqPx(order.sl)}</b></span>
+          <span class="chip">TP <b>${nqPx(order.tp)}</b></span>
+          <span class="chip">Risque <b>${order.risk_ticks || "—"} t</b></span>
+          <span class="chip">NQ <b>${risk == null ? "—" : nf(risk, 0) + " $"}</b></span>
+          <span class="chip">MNQ <b>${micro == null ? "—" : nf(micro, 0) + " $"}</b></span>
+        </div>` : `<div class="note">Pas de prix posé à l'avance. Le règlement rejoue les barres : cassure confirmée, puis retest du LVN, du bon côté du VWAP.</div>`}
+        <ul class="reasons ok">${(order.notes || []).map((note) => `<li>${esc(note)}</li>`).join("")}</ul>
+      </article>`;
+    }).join("");
+    const rows = ((book && book.days) || []).map((day) => `<tr>
+      <td>${esc(day.date)}</td>
+      <td>${esc(day.day_type_label || day.day_type || "")}</td>
+      <td>${(day.orders || []).length}</td>
+      <td class="${cls((day.daily || {}).usd_nq)}">${usd((day.daily || {}).usd_nq)}</td>
+      <td class="${cls((day.daily || {}).usd_mnq)}">${usd((day.daily || {}).usd_mnq)}</td>
+      <td>${esc(day.phase || "")}</td>
+    </tr>`).join("");
+    const cum = (book && book.cumulative) || {};
+    const contract = (NQ && NQ.contract) || {};
+    $("#tab-nq").innerHTML = `
+      <article class="panel">
+        <div class="ph"><h2>NQ PAPIER</h2><span class="hint">${esc(contract.name || "NQ")} · séparé du cumul 6E · pas de backtest</span></div>
+        <div class="banner rotation"><b>RÈGLES D'ERWAN</b><div>${esc(plan.text || "Ordres figés avant 10:00 Paris, à partir du profil de la veille.")}</div></div>
+        <div class="note">Livre à part : le résultat NQ n'entre pas dans le total 6E. Fenêtre 10:00–17:30 Paris, jours d'annonce compris. Fill conservateur (1 tick de traversée, stop prioritaire, 1 tick de glissement). Jusqu'à 3 reprises par niveau. Frais 3 $ l'aller-retour sur 1×NQ, 1,20 $ sur 1×MNQ. Stop plancher ${esc(scale.ticks || (book && book.min_stop_ticks) || 272)} ticks (${esc(scale.points || 68)} points, ${usd(scale.usd_nq || 1360)} / ${usd(scale.usd_mnq || 136)}). ${esc(scale.rule || (book && book.min_stop_rule) || "")}</div>
+        ${(plan.news || []).length ? `<div class="note">Calendrier : ${plan.news.map((event) => esc(event.title) + (event.time ? " " + esc(event.time) : "")).join(" · ")} — séance tradée.</div>` : ""}
+        <div class="kpis">
+          <div class="kpi"><span>Cumul NQ</span><b class="${cls(cum.usd_nq)}">${usd(cum.usd_nq)}</b></div>
+          <div class="kpi"><span>Cumul MNQ</span><b class="${cls(cum.usd_mnq)}">${usd(cum.usd_mnq)}</b></div>
+          <div class="kpi"><span>Roll</span><b>${esc(contract.next_roll || "—")}</b></div>
+        </div>
+        <div id="nq-chart" class="lw" style="margin-top:12px"></div>
+        <div class="legend"><span><i style="background:#ffb000"></i>POC veille ${nqPx( ( (NQ && NQ.chart && NQ.chart.levels) || {} ).poc )}</span><span><i style="background:#b18cff"></i>VAH / VAL</span><span><i style="background:#5aa9ff"></i>VWAP</span></div>
+        ${orders || `<div class="empty-box"><b>Pas encore d'ordre figé</b>${esc(plan.text || "")}</div>`}
+      </article>
+      <article class="panel">
+        <div class="ph"><h2>JOURNAL NQ</h2><span class="hint">depuis le ${esc((book && book.paper_start) || "2026-12-10")} · hors backtest · hors cumul 6E</span></div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>NQ</th><th>MNQ</th><th>Phase</th></tr></thead><tbody>${rows || `<tr><td colspan="6">Aucun jour figé.</td></tr>`}</tbody></table></div>
+      </article>`;
+    drawNq();
+  }
+
   function renderAll() {
     renderTape();
     renderStatus();
@@ -653,17 +742,20 @@
     renderBacktest();
     renderJournal();
     renderRules();
+    renderNq();
     const hash = location.hash.slice(1);
     if (TABS.includes(hash)) show(hash);
   }
 
   async function boot() {
-    const [siteRes, journalRes] = await Promise.all([
+    const [siteRes, journalRes, nqRes] = await Promise.all([
       fetch("data/site.json"),
       fetch("data/journal.json"),
+      fetch("data/nq.json"),
     ]);
     SITE = await siteRes.json();
     JOURNAL = journalRes.ok ? await journalRes.json() : null;
+    NQ = nqRes.ok ? await nqRes.json() : null;
     planDate = (SITE.plan || {}).date || null;
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
     renderAll();

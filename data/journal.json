@@ -90,5 +90,187 @@
     "ticks": 0,
     "usd_6e": 0.0,
     "usd_m6e": 0.0
+  },
+  "nq": {
+    "instrument": "NQ",
+    "micro": "MNQ",
+    "symbol": "NQ=F",
+    "separate_from_6e": true,
+    "no_backtest": true,
+    "paper_start": "2026-12-10",
+    "fill": "conservative",
+    "updated": "2026-12-10T01:52:01.461207+01:00",
+    "window": "10:00–17:30 Europe/Paris",
+    "min_stop_ticks": 272,
+    "min_stop_points": 68,
+    "min_stop_usd_nq": 1360,
+    "min_stop_usd_mnq": 136,
+    "min_stop_rule": "20 × (médiane d'amplitude journalière NQ en ticks) / (médiane 6E), arrondi au multiple de 4 le plus proche, plancher 40. Une seule formule, aucun backtest.",
+    "min_stop_scale": {
+      "rule": "20 × (médiane d'amplitude journalière NQ en ticks) / (médiane 6E), arrondi au multiple de 4 le plus proche, plancher 40. Une seule formule, aucun backtest.",
+      "sample": "Yahoo 6E=F et NQ=F, journalier, 2 ans, relevé le 10 décembre 2026",
+      "median_day_ticks_6e": 122.5,
+      "median_day_points_nq": 415.25,
+      "median_day_ticks_nq": 1661,
+      "raw_ticks": 271.2,
+      "ticks": 272,
+      "points": 68,
+      "usd_nq": 1360,
+      "usd_mnq": 136
+    },
+    "commission_round_trip_nq": 3,
+    "commission_round_trip_mnq": 1.2,
+    "max_trades_per_level": 3,
+    "note": "Livre papier Nasdaq, séparé du cumul 6E. Pas de backtest : le jugement se fait sur les séances à partir du 10 décembre 2026. Règles d'Erwan (rotation et retest LVN), stop plancher 272 ticks, fenêtre 10:00–17:30 Paris, jours d'annonce tradés, jusqu'à 3 reprises par niveau. Frais 3 $ l'aller-retour sur 1×NQ et 1,20 $ sur 1×MNQ.",
+    "days": [
+      {
+        "date": "2026-12-10",
+        "book": "NQ",
+        "phase": "fige",
+        "day_type": "indefini",
+        "day_type_label": "Indéfini",
+        "reason": null,
+        "no_trade": false,
+        "orders_frozen": true,
+        "frozen_at": "2026-12-10T01:52:01.461207+01:00",
+        "orders": [
+          {
+            "id": "trend-rule",
+            "setup": "lvn",
+            "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+            "direction": "ACHAT",
+            "trend": true,
+            "replay": true,
+            "conditional": true,
+            "preplace": false,
+            "family": "tendance",
+            "role": "principale",
+            "role_label": "Stratégie principale",
+            "notes": [
+              "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
+              "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+              "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+            ]
+          }
+        ],
+        "results": [],
+        "daily": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0,
+          "n_orders": 1,
+          "n_filled": 0
+        },
+        "cumulative": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        "window": {
+          "start": "2026-12-10T10:00:00+01:00",
+          "end": "2026-12-10T17:30:00+01:00"
+        },
+        "upcoming": false,
+        "separate_from_6e": true
+      },
+      {
+        "date": "2026-12-25",
+        "book": "NQ",
+        "phase": "sans_trade",
+        "day_type": "ferme",
+        "day_type_label": "Marché fermé",
+        "reason": "Pas de trade : Marché fermé.",
+        "no_trade": true,
+        "orders_frozen": true,
+        "frozen_at": "2026-12-10T01:52:01.461207+01:00",
+        "orders": [],
+        "results": [],
+        "daily": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0,
+          "n_orders": 0,
+          "n_filled": 0
+        },
+        "cumulative": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        "window": {
+          "start": "2026-12-25T10:00:00+01:00",
+          "end": "2026-12-25T17:30:00+01:00"
+        },
+        "upcoming": true,
+        "separate_from_6e": true
+      },
+      {
+        "date": "2027-01-01",
+        "book": "NQ",
+        "phase": "sans_trade",
+        "day_type": "ferme",
+        "day_type_label": "Marché fermé",
+        "reason": "Pas de trade : Marché fermé.",
+        "no_trade": true,
+        "orders_frozen": true,
+        "frozen_at": "2026-12-10T01:52:01.461207+01:00",
+        "orders": [],
+        "results": [],
+        "daily": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0,
+          "n_orders": 0,
+          "n_filled": 0
+        },
+        "cumulative": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        "window": {
+          "start": "2027-01-01T10:00:00+01:00",
+          "end": "2027-01-01T17:30:00+01:00"
+        },
+        "upcoming": true,
+        "separate_from_6e": true
+      }
+    ],
+    "cumulative": {
+      "ticks": 0,
+      "usd_nq": 0,
+      "usd_mnq": 0
+    },
+    "recap": {
+      "book": "NQ",
+      "separate_from_6e": true,
+      "no_backtest": true,
+      "paper_start": "2026-12-10",
+      "cumulative_usd_nq": 0,
+      "cumulative_usd_mnq": 0,
+      "days": [
+        {
+          "date": "2026-12-10",
+          "phase": "fige",
+          "orders": 1,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        {
+          "date": "2026-12-25",
+          "phase": "sans_trade",
+          "orders": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        {
+          "date": "2027-01-01",
+          "phase": "sans_trade",
+          "orders": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        }
+      ]
+    }
   }
 }
