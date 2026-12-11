@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-10T08:56:13.516197+01:00",
+  "updated": "2026-12-11T02:03:30.515517+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -40,6 +40,78 @@
           ]
         }
       ],
+      "results": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+          "direction": "ACHAT",
+          "filled": false,
+          "state": "pas de cassure confirmée",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        }
+      ],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-11T02:03:30.515517+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 1,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-10",
+      "phase": "regle",
+      "upcoming": false,
+      "window": {
+        "start": "2026-12-10T10:00:00+01:00",
+        "end": "2026-12-10T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2026-12-11",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "indefini",
+      "day_type_label": "Indéfini",
+      "reason": "Ouverture dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E]",
+      "reasons": [],
+      "no_trade": false,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-11T02:03:30.515517+01:00",
+      "orders": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+          "direction": "VENTE",
+          "trend": true,
+          "replay": true,
+          "conditional": true,
+          "preplace": false,
+          "family": "tendance",
+          "role": "principale",
+          "role_label": "Stratégie principale",
+          "notes": [
+            "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
+            "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+          ]
+        }
+      ],
       "results": [],
       "results_locked": false,
       "results_provisional": false,
@@ -55,8 +127,8 @@
       "phase": "fige",
       "upcoming": false,
       "window": {
-        "start": "2026-12-10T10:00:00+01:00",
-        "end": "2026-12-10T17:30:00+01:00"
+        "start": "2026-12-11T10:00:00+01:00",
+        "end": "2026-12-11T17:30:00+01:00"
       },
       "cumulative": {
         "ticks": 0,
