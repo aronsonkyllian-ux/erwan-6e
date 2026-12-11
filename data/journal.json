@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11T02:03:29.767289+01:00",
+  "updated": "2026-12-11T17:23:12.165140+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -40,6 +40,45 @@
       "window": {
         "start": "2026-12-10T10:00:00+01:00",
         "end": "2026-12-10T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2026-12-11",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "indefini",
+      "day_type_label": "Indéfini",
+      "reason": "Gel manqué : le calcul n'a pas tourné avant l'ouverture de la fenêtre. Aucun ordre n'est posé après coup.",
+      "reasons": [
+        "gel_manque"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-11T17:23:12.165140+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-11T17:23:12.165140+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-10",
+      "phase": "sans_trade",
+      "upcoming": false,
+      "window": {
+        "start": "2026-12-11T10:00:00+01:00",
+        "end": "2026-12-11T17:30:00+01:00"
       },
       "cumulative": {
         "ticks": 0,
@@ -138,7 +177,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-11T02:03:30.515517+01:00",
+    "updated": "2026-12-11T17:23:12.690207+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 272,
     "min_stop_points": 68,
@@ -231,7 +270,7 @@
       {
         "date": "2026-12-11",
         "book": "NQ",
-        "phase": "fige",
+        "phase": "en_seance",
         "day_type": "indefini",
         "day_type_label": "Indéfini",
         "reason": "Ouverture dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E]",
@@ -363,7 +402,7 @@
         },
         {
           "date": "2026-12-11",
-          "phase": "fige",
+          "phase": "en_seance",
           "orders": 1,
           "usd_nq": 0,
           "usd_mnq": 0
