@@ -2,11 +2,23 @@ name: Données 6E
 
 on:
   schedule:
-    # Toutes les 15 min, lundi–vendredi (UTC). Le gel des ordres a lieu
-    # avant 10:00 Paris ; le règlement, après 17:30.
-    - cron: "*/15 * * * 1-5"
-    # Dimanche soir UTC : réouverture Globex (lundi 00:00 Paris en hiver).
-    - cron: "*/15 21-23 * * 0"
+    # GitHub supprime un créneau si le retard dépasse l'occurrence suivante.
+    # Un cron « */15 » est donc presque toujours perdu. Les heures ci-dessous
+    # sont espacées d'au moins 30 min, et couvrent l'hiver (Paris = UTC+1)
+    # comme l'été (UTC+2).
+    #
+    # Gel, avant 10:00 Paris :
+    #   05:00, 06:00, 07:00, 07:30 UTC
+    #   hiver 06:00–08:30 · été 07:00–09:30
+    - cron: "0 5,6,7 * * 1-5"
+    - cron: "30 7 * * 1-5"
+    # Règlement, après 17:30 Paris. Un passage trop tôt ne règle rien
+    # (le code attend la fin de fenêtre) et un passage plus tard rattrape.
+    #   16:00, 17:00, 18:00, 19:00 UTC
+    #   hiver 17:00–20:00 · été 18:00–21:00
+    - cron: "0 16,17,18,19 * * 1-5"
+    # Dimanche soir : réouverture Globex.
+    - cron: "0 21,23 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -42,3 +54,30 @@ jobs:
           git commit -m "Données 6E : barres, niveaux et journal papier"
           git pull --rebase origin main
           git push origin HEAD:main
+
+  # Un push fait avec GITHUB_TOKEN ne relance pas pages.yml.
+  # On publie donc le site dans le même workflow, après le commit.
+  deploy:
+    needs: build
+    if: success()
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
