@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12T09:20:48.534940+01:00",
+  "updated": "2026-12-14T10:14:29.338474+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -79,6 +79,45 @@
       "window": {
         "start": "2026-12-11T10:00:00+01:00",
         "end": "2026-12-11T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2026-12-14",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "rotation",
+      "day_type_label": "Rotation",
+      "reason": "Gel manqué : le calcul n'a pas tourné avant l'ouverture de la fenêtre. Aucun ordre n'est posé après coup.",
+      "reasons": [
+        "gel_manque"
+      ],
+      "no_trade": true,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-14T10:14:29.338474+01:00",
+      "orders": [],
+      "results": [],
+      "results_locked": true,
+      "results_provisional": false,
+      "settled_at": "2026-12-14T10:14:29.338474+01:00",
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 0,
+        "n_filled": 0
+      },
+      "rules_from": "2026-12-10",
+      "phase": "sans_trade",
+      "upcoming": false,
+      "window": {
+        "start": "2026-12-14T10:00:00+01:00",
+        "end": "2026-12-14T17:30:00+01:00"
       },
       "cumulative": {
         "ticks": 0,
@@ -177,7 +216,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-12T09:20:49.411681+01:00",
+    "updated": "2026-12-14T10:14:29.885462+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 272,
     "min_stop_points": 68,
@@ -334,6 +373,37 @@
         "separate_from_6e": true
       },
       {
+        "date": "2026-12-14",
+        "book": "NQ",
+        "phase": "sans_trade",
+        "day_type": "roll",
+        "day_type_label": "Roll",
+        "reason": "Gel manqué : le calcul n'a pas tourné avant l'ouverture de la fenêtre. Aucun ordre n'est posé après coup.",
+        "no_trade": true,
+        "orders_frozen": true,
+        "frozen_at": "2026-12-14T10:14:29.885462+01:00",
+        "orders": [],
+        "results": [],
+        "daily": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0,
+          "n_orders": 0,
+          "n_filled": 0
+        },
+        "cumulative": {
+          "ticks": 0,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        "window": {
+          "start": "2026-12-14T10:00:00+01:00",
+          "end": "2026-12-14T17:30:00+01:00"
+        },
+        "upcoming": false,
+        "separate_from_6e": true
+      },
+      {
         "date": "2026-12-25",
         "book": "NQ",
         "phase": "sans_trade",
@@ -420,6 +490,13 @@
           "date": "2026-12-11",
           "phase": "regle",
           "orders": 1,
+          "usd_nq": 0,
+          "usd_mnq": 0
+        },
+        {
+          "date": "2026-12-14",
+          "phase": "sans_trade",
+          "orders": 0,
           "usd_nq": 0,
           "usd_mnq": 0
         },
