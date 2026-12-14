@@ -75,9 +75,11 @@ Le poids statistique est faible. Sur des barres de 5 minutes, la mèche dépasse
 
 ## Workflow
 
-`.github/workflows/data.yml` — toutes les 15 minutes du lundi au vendredi, plus le dimanche soir (réouverture Globex), et à la main. Il teste, télécharge, fusionne l'historique, figé ou règle le journal, puis pousse les JSON.
+`.github/workflows/data.yml` — gel le matin (plusieurs créneaux avant 10:00 Paris) et règlement le soir (après 17:30), plus le dimanche soir, et à la main (`workflow_dispatch`). Un passage en retard rattrape les jours non réglés ; il ne réécrit pas un gel déjà fait. Il pousse les JSON puis publie le site : un commit du robot ne déclenche pas `pages.yml`.
 
-`.github/workflows/pages.yml` — publie la branche `main` avec GitHub Actions.
+Le cron GitHub reste au mieux. Pour être sûr : lancer `data.yml` à la main vers 09:30 et 17:45 Paris, les jours ouvrés.
+
+`.github/workflows/pages.yml` — publie aussi `main` lors d'un push fait par une personne.
 
 ### Réglage manuel des Pages
 
