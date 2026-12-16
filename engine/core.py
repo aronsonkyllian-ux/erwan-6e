@@ -1683,6 +1683,152 @@ def _week_profile(bars, cfg):
     return build_profile(bars, int(cfg["profile_bin_ticks"]), float(cfg["value_area"]))
 
 
+def next_trading_day(day):
+    """Prochain jour ouvré, fermetures sautées."""
+    cursor = day + timedelta(days=1)
+    for _ in range(14):
+        if cursor.weekday() < 5 and not is_closed_day(cursor):
+            return cursor
+        cursor += timedelta(days=1)
+    return None
+
+
+def session_profile_ready(session, now_ts=None):
+    """Vrai quand le profil de séance est assez complet pour préparer le lendemain."""
+    if not session or session.get("too_short") or session.get("closed_market"):
+        return False
+    if not (session.get("tpo") or session.get("profile")) or not session.get("bars"):
+        return False
+    last = int(session["bars"][-1]["t"])
+    end = int(session["end"])
+    if last >= end - 15 * 60:
+        return True
+    if now_ts is not None and now_ts >= end and last >= end - 90 * 60:
+        return True
+    return False
+
+
+def levels_for_next_day(focus, target, week_bars, prev_week_profile, naked, cfg):
+    """Mêmes niveaux que le lendemain verrait : semaine close, semaine en cours, POC nus."""
+    levels = []
+    target_week = (target.isocalendar()[0], target.isocalendar()[1])
+    if focus.get("week") == target_week:
+        if prev_week_profile:
+            levels.extend(weekly_levels_from(prev_week_profile, "semaine"))
+        developing = _week_profile(week_bars, cfg)
+        if developing:
+            levels.extend(weekly_levels_from(developing, "semaine en cours"))
+    else:
+        finished = _week_profile(week_bars, cfg)
+        if finished:
+            levels.extend(weekly_levels_from(finished, "semaine"))
+    for node in naked or []:
+        levels.append((node["label"], node["p"]))
+    return levels
+
+
+def build_forward_plan(focus, levels, cfg, rolls, now_ts):
+    """Ordres du prochain jour ouvré, dès que le profil de la veille est là.
+
+    Ce qui dépend de l'ouverture (dans / hors value area) ou de la séance
+    asiatique reste une condition. Le règlement la lit sur les barres, dans l'ordre.
+    """
+    if not session_profile_ready(focus, now_ts):
+        return None
+    target = next_trading_day(focus["date"])
+    if target is None or is_closed_day(target):
+        return None
+    tick = float(cfg["tick_6e"])
+    from .strategy import asian_replay_rule
+    asian = asian_replay_rule(cfg)
+    titles = [event["title"] for event in events_on(target) if event.get("blackout")]
+    news = ""
+    if titles:
+        news = f" Annonce au calendrier ({', '.join(titles)}) : la séance est tradée."
+    if is_roll_day(target, rolls):
+        info = roll_on(target, rolls) or {}
+        return {
+            "date": target.isoformat(),
+            "mode": "roll",
+            "text": (
+                f"Roll {info.get('from', '')} → {info.get('to', '')} : "
+                "les niveaux de l'autre échéance ne sont pas repris. "
+                "Le VAH/VAL asiatique du jour, s'il existe, est une condition rejouée avant 10:00."
+                + news
+            ),
+            "orders": [],
+            "trend_rule": None,
+            "asian_rule": asian,
+            "prepared_from": focus["date"].isoformat(),
+            "provisional": False,
+        }
+    ref = focus.get("tpo") or focus.get("profile")
+    if not ref:
+        return None
+    stub = {
+        "date": target,
+        "open": int(ref["poc"]),
+        "bars": [],
+        "high": focus.get("high"),
+        "low": focus.get("low"),
+    }
+    _mode, _text, orders, _ideas = build_orders(stub, focus, cfg, levels or [])
+    priced = []
+    for order in orders:
+        if order.get("family") == "asie":
+            continue
+        tagged = dict(order)
+        tagged["gate"] = "inside"
+        view = _export_order(tagged, tick, cfg)
+        view["gate"] = "inside"
+        priced.append(view)
+    trend = None
+    if cfg.get("trend_enabled", True):
+        trend = {
+            "id": "trend-rule",
+            "setup": "lvn",
+            "label": "Retest LVN — si l'ouverture est hors value area",
+            "direction": None,
+            "trend": True,
+            "replay": True,
+            "conditional": True,
+            "preplace": False,
+            "family": "tendance",
+            "role": PRIMARY_ROLE,
+            "role_label": PRIMARY_LABEL,
+            "gate": "outside",
+            "notes": [
+                "Condition : seulement si l'ouverture est hors de la value area de la veille. [E]",
+                "Le sens (achat au-dessus de la VAH, vente sous la VAL) est lu sur la première barre, "
+                "puis le LVN est rejoué dans l'ordre des bougies. [E]",
+                "Pas un ordre ajouté après 10:00. [P]",
+            ],
+        }
+        extra = _reentry_note(cfg)
+        if extra:
+            trend["notes"].append(extra)
+    return {
+        "date": target.isoformat(),
+        "mode": "anticipe",
+        "text": (
+            "Préparé sur le profil de la veille (VAH, VAL, POC, singles, LVN/HVN, semaine). "
+            "Rotation si l'ouverture est dans la value area, tendance sinon. "
+            "Le livre asiatique est une condition sur les barres 01:00–08:00."
+            + news
+        ),
+        "orders": priced,
+        "trend_rule": trend,
+        "asian_rule": asian,
+        "prior_va": {
+            "val": price_of(ref["val"], tick),
+            "vah": price_of(ref["vah"], tick),
+            "poc": price_of(ref["poc"], tick),
+        },
+        "prepared_from": focus["date"].isoformat(),
+        "provisional": False,
+    }
+
+
 def _export_profile(profile, tick):
     if not profile:
         return None
@@ -1776,6 +1922,10 @@ def _export_order(order, tick, cfg):
         view["one_group"] = order["one_group"]
     if order.get("arm_t") is not None:
         view["arm_t"] = int(order["arm_t"])
+    if order.get("gate"):
+        view["gate"] = order["gate"]
+    if order.get("replay"):
+        view["replay"] = True
     if order.get("conditional") and order.get("sides"):
         view["scenarios"] = [
             side for side in (
@@ -2216,6 +2366,19 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
     week_bars_visible = [bar for session in sessions if session["week"] in show_weeks for bar in session["bars"]]
 
     focus_plan = plans[-1] if plans else None
+    if focus:
+        target = next_trading_day(focus["date"])
+        if target is not None:
+            forward = build_forward_plan(
+                focus,
+                levels_for_next_day(
+                    focus, target, week_bars,
+                    (prev_week or {}).get("profile"), naked, cfg,
+                ),
+                cfg, rolls, int(now.timestamp()),
+            )
+            if forward:
+                plans.append(forward)
     exported_touch = [_export_trade(trade, tick, day) for day, trade in trades_touch]
     exported_cons = [_export_trade(trade, tick, day) for day, trade in trades_cons]
     stats_touch = summarize([trade for _day, trade in trades_touch])

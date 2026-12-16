@@ -257,12 +257,20 @@
     return "Stratégie principale";
   }
   function orderStack(current) {
+    const frozen = ((JOURNAL && JOURNAL.days) || []).find((day) => day.date === current.date);
     const list = [];
-    if (current.trend_rule) list.push(current.trend_rule);
-    list.push(...(current.orders || []));
+    if (frozen && frozen.orders_frozen) {
+      list.push(...(frozen.orders || []));
+    } else {
+      if (current.trend_rule) list.push(current.trend_rule);
+      list.push(...(current.orders || []));
+    }
     const rank = (order) => (roleLabel(order) === "Stratégie secondaire" ? 1 : 0);
     list.sort((a, b) => rank(a) - rank(b));
-    if (!list.length) return `<div class="empty-box"><b>Aucun ordre pré-placé</b>${esc(current.text || "")}</div>`;
+    if (!list.length) {
+      const why = (frozen && frozen.orders_frozen && frozen.reason) || current.text || "";
+      return `<div class="empty-box"><b>Aucun ordre pré-placé</b>${esc(why)}</div>`;
+    }
     let html = "";
     let last = "";
     list.forEach((order) => {
@@ -807,6 +815,13 @@
       `<li>Entrée : <b>${esc(levelText(order, pxFn))}</b></li>`,
       `<li>Stop : <b>${order.sl == null ? "—" : esc(pxFn(order.sl))}</b> · Objectif : <b>${order.tp == null ? "—" : esc(pxFn(order.tp))}</b></li>`,
     ];
+    if (order.gate === "inside") {
+      lines.push(`<li>Condition : seulement si l'ouverture est dans la value area de la veille.</li>`);
+    } else if (order.gate === "outside" || (order.replay && order.trend)) {
+      lines.push(`<li>Condition : seulement si l'ouverture est hors value area. Le prix se décide sur les barres, dans l'ordre.</li>`);
+    } else if (order.replay && isSecondaryOrder(order)) {
+      lines.push(`<li>Condition : VAH/VAL calculés sur les barres 01:00–08:00, entrées à partir de 10:00.</li>`);
+    }
     if (!filled.length && (phase === "avant" || phase === "en_cours")) {
       lines.push(`<li>Résultat après 17:30, heure de Paris.</li>`);
     }
