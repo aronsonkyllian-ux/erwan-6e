@@ -85,10 +85,65 @@
       ]
     }
   ],
-  "results": [],
-  "results_locked": false,
+  "results": [
+    {
+      "id": "trend-rule",
+      "setup": "lvn",
+      "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+      "family": "tendance",
+      "role": "principale",
+      "attempt": 0,
+      "direction": "ACHAT",
+      "filled": false,
+      "state": "pas de cassure confirmée",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": null,
+      "exit": null,
+      "sl": null,
+      "tp": null
+    },
+    {
+      "id": "asian_val-21568",
+      "setup": "asian_val",
+      "label": "VAL asiatique",
+      "family": "asie",
+      "role": "secondaire",
+      "attempt": 0,
+      "direction": "ACHAT",
+      "filled": false,
+      "state": "invalidé avant la fenêtre",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": 1.07845,
+      "exit": null,
+      "sl": 1.07745,
+      "tp": 1.07915
+    },
+    {
+      "id": "asian_vah-21611",
+      "setup": "asian_vah",
+      "label": "VAH asiatique",
+      "family": "asie",
+      "role": "secondaire",
+      "attempt": 0,
+      "direction": "VENTE",
+      "filled": false,
+      "state": "fenêtre matin finie",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": 1.0805,
+      "exit": null,
+      "sl": 1.0815,
+      "tp": 1.07915
+    }
+  ],
+  "results_locked": true,
   "results_provisional": false,
-  "settled_at": null,
+  "settled_at": "2026-12-16T23:49:30.579738+01:00",
   "daily": {
     "ticks": 0,
     "usd_6e": 0.0,
@@ -103,7 +158,7 @@
     "start": "2026-12-16T10:00:00+01:00",
     "end": "2026-12-16T17:30:00+01:00"
   },
-  "phase": "en_seance",
+  "phase": "regle",
   "upcoming": false,
   "cumulative": {
     "ticks": 0,
