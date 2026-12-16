@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-16T01:53:46.833415+01:00",
+  "updated": "2026-12-16T03:26:11.397928+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -7,7 +7,7 @@
     "date": "2026-12-10",
     "note": "À partir du 2026-12-10 : frais 3 $ l'aller-retour sur 1 contrat 6E (1,5 $ par côté). Stratégie principale : règles d'Erwan (stop plancher 272 ticks, fenêtre 10:00–17:30, rotation et retest LVN). Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. Jusqu'à 3 trades par niveau et par jour, une seule position ouverte à la fois. Les jours de news (NFP, CPI, FOMC, BCE) sont tradés. Au roll, le profil de l'autre échéance n'est pas repris. Les séances déjà commencées ne sont pas réécrites."
   },
-  "note": "Journal papier prospectif. Les ordres sont figés avant la fenêtre et ne sont pas recalculés ensuite. Les résultats utilisent le fill conservateur. Ce n'est pas le backtest historique. À partir du 2026-12-10 : frais 3 $ l'aller-retour sur 1 contrat 6E (1,5 $ par côté). Stratégie principale : règles d'Erwan (stop plancher 272 ticks, fenêtre 10:00–17:30, rotation et retest LVN). Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. Jusqu'à 3 trades par niveau et par jour, une seule position ouverte à la fois. Les jours de news (NFP, CPI, FOMC, BCE) sont tradés. Au roll, le profil de l'autre échéance n'est pas repris. Les séances déjà commencées ne sont pas réécrites.",
+  "note": "Journal papier prospectif. Les ordres du lendemain sont figés dès que le profil de la veille est là. Un passage avant 10:00 peut les préciser. Un passage après 10:00 ne les change plus. Ce qui dépend de l'ouverture ou de la séance asiatique est une condition, rejouée sur les barres dans l'ordre. Les résultats utilisent le fill conservateur. Ce n'est pas le backtest historique. À partir du 2026-12-10 : frais 3 $ l'aller-retour sur 1 contrat 6E (1,5 $ par côté). Stratégie principale : règles d'Erwan (stop plancher 272 ticks, fenêtre 10:00–17:30, rotation et retest LVN). Stratégie secondaire : VAH/VAL asiatique à partir de 10:00. Jusqu'à 3 trades par niveau et par jour, une seule position ouverte à la fois. Les jours de news (NFP, CPI, FOMC, BCE) sont tradés. Au roll, le profil de l'autre échéance n'est pas repris. Les séances déjà commencées ne sont pas réécrites.",
   "days": [
     {
       "date": "2026-12-10",

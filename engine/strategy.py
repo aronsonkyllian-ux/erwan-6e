@@ -354,6 +354,58 @@ def replay_trend_orders(tick_bars, day, cfg):
     return trend_orders(sessions[index], prev, cfg, [])
 
 
+def asian_replay_rule(cfg):
+    """Condition figée avant 10:00 : le VAH/VAL asiatique se calcule sur les barres, pas après coup."""
+    if not cfg.get("asian_enabled"):
+        return None
+    kind = cfg.get("asian_kind") or "va"
+    setup = "asian_va" if kind == "va" else "asian_range"
+    label = "VAH/VAL asiatique" if kind == "va" else "Range asiatique"
+    window = cfg.get("asian_session") or {"start": "01:00", "end": "08:00"}
+    entry = (cfg.get("asian_entry") or {}).get("start") or "10:00"
+    notes = [
+        (
+            f"Condition figée avant l'ouverture : profil asiatique "
+            f"{window.get('start')}–{window.get('end')} Europe/Paris. [E]"
+        ),
+        (
+            f"Au règlement, le niveau est calculé sur ces barres, dans l'ordre, "
+            f"et les fades partent à {entry}. [E]"
+        ),
+        "Ce n'est pas un ordre ajouté après 10:00. [P]",
+    ]
+    cap = int(cfg.get("max_trades_per_level") or 1)
+    if cap > 1:
+        notes.append(
+            f"Jusqu'à {cap} trades sur un niveau, une seule position ouverte. [P]"
+        )
+    return {
+        "id": "asian-rule",
+        "setup": setup,
+        "label": f"{label} — condition, connue à la fin de la séance asiatique",
+        "direction": None,
+        "replay": True,
+        "conditional": True,
+        "preplace": False,
+        "trend": False,
+        "family": "asie",
+        "role": "secondaire",
+        "role_label": "Stratégie secondaire",
+        "gate": "asian",
+        "notes": notes,
+    }
+
+
+def replay_asian_orders(tick_bars, day, cfg):
+    """Calcule les fades asiatiques sur les barres déjà en main. Rien si 01:00–08:00 est incomplet."""
+    from .core import analyze_session, group_sessions
+    sessions = [analyze_session(session, cfg) for session in group_sessions(tick_bars, cfg)]
+    session = next((item for item in sessions if item["date"] == day), None)
+    if session is None:
+        return []
+    return asian_orders(session, cfg)
+
+
 def _variant_label(kind, entry, band, early):
     name = "Range haut/bas" if kind == "range" else "VAH/VAL 70 %"
     band_txt = "sans bande" if not band else f"bande ±{int(band)}σ"

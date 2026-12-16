@@ -20,6 +20,7 @@ from .core import (
     _week_profile,
     aggregate,
     analyze_session,
+    build_forward_plan,
     build_orders,
     contract_on,
     events_on,
@@ -27,6 +28,7 @@ from .core import (
     ingest,
     is_closed_day,
     is_roll_day,
+    next_trading_day,
     price_of,
     roll_on,
     same_contract_prior,
@@ -146,6 +148,20 @@ def build_nq_plans(raw_bars, cfg):
                 for event in events_on(session["date"])
             ],
         })
+    if sessions:
+        focus = sessions[-1]
+        target = next_trading_day(focus["date"])
+        if target is not None:
+            if focus.get("week") == (target.isocalendar()[0], target.isocalendar()[1]):
+                levels = list(prev_levels)
+            else:
+                finished = _week_profile(week_bars, cfg)
+                levels = weekly_levels_from(finished, "semaine") if finished else []
+            forward = build_forward_plan(
+                focus, levels, cfg, rolls, int(datetime.now(timezone.utc).timestamp()),
+            )
+            if forward:
+                plans.append(forward)
     return plans, sessions, rolls
 
 
