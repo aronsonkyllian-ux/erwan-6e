@@ -29,29 +29,50 @@
       ]
     }
   ],
-  "results": [],
-  "results_locked": false,
+  "results": [
+    {
+      "id": "lvn-107828-1-1797509700",
+      "setup": "lvn",
+      "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+      "family": "tendance",
+      "role": "principale",
+      "attempt": 1,
+      "direction": "ACHAT",
+      "filled": true,
+      "state": "objectif",
+      "ticks": 277,
+      "usd_6e": 1382.0,
+      "usd_m6e": 137.3,
+      "entry": 26957.25,
+      "exit": 27026.5,
+      "entry_t": 1797514200,
+      "exit_t": 1797517800,
+      "sl": 26889.25,
+      "tp": 27026.5
+    }
+  ],
+  "results_locked": true,
   "results_provisional": false,
-  "settled_at": null,
+  "settled_at": "2026-12-17T21:06:06.166003+01:00",
   "daily": {
-    "ticks": 0,
-    "usd_6e": 0.0,
-    "usd_m6e": 0.0,
+    "ticks": 277,
+    "usd_6e": 1382.0,
+    "usd_m6e": 137.3,
     "n_orders": 1,
-    "n_filled": 0
+    "n_filled": 1
   },
   "provisional": false,
   "rules_from": "2026-12-10",
-  "phase": "en_seance",
+  "phase": "regle",
   "upcoming": false,
   "window": {
     "start": "2026-12-17T10:00:00+01:00",
     "end": "2026-12-17T17:30:00+01:00"
   },
   "cumulative": {
-    "ticks": 0,
-    "usd_6e": 0.0,
-    "usd_m6e": 0.0
+    "ticks": 277,
+    "usd_6e": 1382.0,
+    "usd_m6e": 137.3
   },
   "separate_from_backtest": true
 }

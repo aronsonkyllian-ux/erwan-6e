@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T14:50:44.837266+01:00",
+  "updated": "2026-12-17T21:06:05.014562+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -367,15 +367,34 @@
           ]
         }
       ],
-      "results": [],
-      "results_locked": false,
+      "results": [
+        {
+          "id": "asian-rule",
+          "setup": "asian_va",
+          "label": "VAH/VAL asiatique — condition, connue à la fin de la séance asiatique",
+          "family": "asie",
+          "role": "secondaire",
+          "attempt": 0,
+          "direction": null,
+          "filled": false,
+          "state": "pas de niveau asiatique",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        }
+      ],
+      "results_locked": true,
       "results_provisional": false,
-      "settled_at": null,
+      "settled_at": "2026-12-17T21:06:05.014562+01:00",
       "daily": {
         "ticks": 0,
         "usd_6e": 0.0,
         "usd_m6e": 0.0,
-        "n_orders": 0,
+        "n_orders": 1,
         "n_filled": 0
       },
       "provisional": false,
@@ -391,7 +410,7 @@
         "start": "2026-12-17T10:00:00+01:00",
         "end": "2026-12-17T17:30:00+01:00"
       },
-      "phase": "en_seance",
+      "phase": "regle",
       "upcoming": false,
       "cumulative": {
         "ticks": 0,
@@ -490,7 +509,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-17T14:50:45.773604+01:00",
+    "updated": "2026-12-17T21:06:06.166003+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 272,
     "min_stop_points": 68,
@@ -780,7 +799,7 @@
       {
         "date": "2026-12-17",
         "book": "NQ",
-        "phase": "en_seance",
+        "phase": "regle",
         "day_type": "indefini",
         "day_type_label": "Indéfini",
         "reason": "Ouverture dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E] Annonce au calendrier (BCE — décision et conférence) : la séance est tradée.",
@@ -807,18 +826,39 @@
             ]
           }
         ],
-        "results": [],
+        "results": [
+          {
+            "id": "lvn-107828-1-1797509700",
+            "setup": "lvn",
+            "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+            "family": "tendance",
+            "role": "principale",
+            "attempt": 1,
+            "direction": "ACHAT",
+            "filled": true,
+            "state": "objectif",
+            "ticks": 277,
+            "entry": 26957.25,
+            "exit": 27026.5,
+            "entry_t": 1797514200,
+            "exit_t": 1797517800,
+            "sl": 26889.25,
+            "tp": 27026.5,
+            "usd_nq": 1382.0,
+            "usd_mnq": 137.3
+          }
+        ],
         "daily": {
-          "ticks": 0,
-          "usd_nq": 0,
-          "usd_mnq": 0,
+          "ticks": 277,
+          "usd_nq": 1382.0,
+          "usd_mnq": 137.3,
           "n_orders": 1,
-          "n_filled": 0
+          "n_filled": 1
         },
         "cumulative": {
-          "ticks": 0,
-          "usd_nq": 0,
-          "usd_mnq": 0
+          "ticks": 277,
+          "usd_nq": 1382.0,
+          "usd_mnq": 137.3
         },
         "window": {
           "start": "2026-12-17T10:00:00+01:00",
@@ -847,9 +887,9 @@
           "n_filled": 0
         },
         "cumulative": {
-          "ticks": 0,
-          "usd_nq": 0,
-          "usd_mnq": 0
+          "ticks": 277,
+          "usd_nq": 1382.0,
+          "usd_mnq": 137.3
         },
         "window": {
           "start": "2026-12-25T10:00:00+01:00",
@@ -878,9 +918,9 @@
           "n_filled": 0
         },
         "cumulative": {
-          "ticks": 0,
-          "usd_nq": 0,
-          "usd_mnq": 0
+          "ticks": 277,
+          "usd_nq": 1382.0,
+          "usd_mnq": 137.3
         },
         "window": {
           "start": "2027-01-01T10:00:00+01:00",
@@ -891,17 +931,17 @@
       }
     ],
     "cumulative": {
-      "ticks": 0,
-      "usd_nq": 0,
-      "usd_mnq": 0
+      "ticks": 277,
+      "usd_nq": 1382.0,
+      "usd_mnq": 137.3
     },
     "recap": {
       "book": "NQ",
       "separate_from_6e": true,
       "no_backtest": true,
       "paper_start": "2026-12-10",
-      "cumulative_usd_nq": 0,
-      "cumulative_usd_mnq": 0,
+      "cumulative_usd_nq": 1382.0,
+      "cumulative_usd_mnq": 137.3,
       "days": [
         {
           "date": "2026-12-10",
@@ -940,10 +980,10 @@
         },
         {
           "date": "2026-12-17",
-          "phase": "en_seance",
+          "phase": "regle",
           "orders": 1,
-          "usd_nq": 0,
-          "usd_mnq": 0
+          "usd_nq": 1382.0,
+          "usd_mnq": 137.3
         },
         {
           "date": "2026-12-25",
