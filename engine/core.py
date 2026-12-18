@@ -971,10 +971,15 @@ def _order_notes(order, cfg):
             f"Pas de HVN derrière le niveau : stop au plancher de {cfg['min_stop_ticks']} ticks. [P]"
         )
     elif order.get("widened"):
-        notes.append(
-            f"Stop structurel élargi au plancher de {cfg['min_stop_ticks']} ticks 6E "
-            "(les 3–5 ticks du Bund sont trop serrés). [P]"
-        )
+        if _is_nq(cfg):
+            notes.append(
+                f"Stop structurel élargi au plancher de {cfg['min_stop_ticks']} ticks. [P]"
+            )
+        else:
+            notes.append(
+                f"Stop structurel élargi au plancher de {cfg['min_stop_ticks']} ticks 6E "
+                "(les 3–5 ticks du Bund sont trop serrés). [P]"
+            )
     else:
         notes.append("Stop 1 tick derrière le nœud de fort volume situé derrière le niveau. [E]")
     notes.append(

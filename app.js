@@ -53,7 +53,7 @@
     const item = `<span class="tk"><b>6E</b><span class="px">${px(quote.last)}</span><span class="${cls(quote.change)}">${quote.change == null ? "" : (quote.change >= 0 ? "▲ " : "▼ ") + px(quote.change)}</span></span>`
       + `<span class="tk"><b>${esc(contract)}</b><span class="px">tick 6,25 $</span></span>`
       + `<span class="tk"><b>M6E</b><span class="px">tick 1,25 $</span></span>`
-      + (NQ && NQ.quote ? `<span class="tk"><b>NQ</b><span class="px">${nqPx(NQ.quote.last)}</span></span><span class="tk"><b>MNQ</b><span class="px">tick 0,50 $</span></span>` : "");
+      + (NQ && NQ.quote ? `<span class="tk"><b>MNQ</b><span class="px">${nqPx(NQ.quote.last)}</span></span><span class="tk"><b>MNQ</b><span class="px">tick 0,50 $</span></span>` : "");
       + `<span class="tk"><b>ROLL</b><span class="px">${esc((SITE.contract || {}).next_roll || "—")} → ${esc((SITE.contract || {}).next_to || "")}</span></span>`;
     $("#tape").innerHTML = item + item + item + item;
   }
@@ -619,7 +619,7 @@
           <div class="kpi"><span>Cumul M6E</span><b class="${cls(cum.usd_m6e)}">${usd(cum.usd_m6e)}</b></div>
           <div class="kpi"><span>Jours au journal</span><b>${(book.days || []).length}</b></div>
         </div>
-        <div class="note">${esc(book.note || "")} ${esc((book.rules_change || {}).note || "")} Les marchés fermés restent sans trade. Les annonces sont affichées et la séance est tradée. Au roll, le profil de l'autre échéance n'est pas repris. Changement de règles : ${esc((book.rules_change || {}).date || "2026-12-10")}. Le Nasdaq est un livre à part (onglet NQ), son résultat n'est pas dans ce cumul.</div>
+        <div class="note">${esc(book.note || "")} ${esc((book.rules_change || {}).note || "")} Les marchés fermés restent sans trade. Les annonces sont affichées et la séance est tradée. Au roll, le profil de l'autre échéance n'est pas repris. Changement de règles : ${esc((book.rules_change || {}).date || "2026-12-10")}. Le MNQ est un livre à part (onglet MNQ), son résultat n'est pas dans ce cumul.</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>Remplis</th><th>Ticks</th><th>6E</th><th>M6E</th><th>Cumul 6E</th><th>Phase</th></tr></thead><tbody>${rows}</tbody></table></div>
       </article>`;
   }
@@ -687,13 +687,15 @@
     const plan = (NQ && NQ.plan) || {};
     const scale = (NQ && NQ.min_stop) || (book && book.min_stop_scale) || {};
     if (!book && !NQ) {
-      $("#tab-nq").innerHTML = `<article class="panel">Livre NQ indisponible.</article>`;
+      $("#tab-nq").innerHTML = `<article class="panel">Livre MNQ indisponible.</article>`;
       return;
     }
     const frozen = ((book && book.days) || []).find((day) => day.date === plan.date);
     const list = (frozen && frozen.orders && frozen.orders.length) ? frozen.orders : (plan.orders || []);
+    const ticks = scale.ticks || (book && book.min_stop_ticks) || 80;
+    const points = scale.points || 20;
+    const mnqRisk = scale.usd_mnq != null ? scale.usd_mnq : ((book && book.min_stop_usd_mnq) || 40);
     const orders = list.map((order) => {
-      const risk = order.risk_usd_nq != null ? order.risk_usd_nq : order.risk_usd_6e;
       const micro = order.risk_usd_mnq != null ? order.risk_usd_mnq : order.risk_usd_m6e;
       const priced = order.entry != null;
       return `<article class="order ${order.direction === "ACHAT" ? "long" : order.direction === "VENTE" ? "short" : "wait"}">
@@ -703,7 +705,6 @@
           <span class="chip">SL <b>${nqPx(order.sl)}</b></span>
           <span class="chip">TP <b>${nqPx(order.tp)}</b></span>
           <span class="chip">Risque <b>${order.risk_ticks || "—"} t</b></span>
-          <span class="chip">NQ <b>${risk == null ? "—" : nf(risk, 0) + " $"}</b></span>
           <span class="chip">MNQ <b>${micro == null ? "—" : nf(micro, 0) + " $"}</b></span>
         </div>` : `<div class="note">Pas de prix posé à l'avance. Le règlement rejoue les barres : cassure confirmée, puis retest du LVN, du bon côté du VWAP.</div>`}
         <ul class="reasons ok">${(order.notes || []).map((note) => `<li>${esc(note)}</li>`).join("")}</ul>
@@ -713,20 +714,19 @@
       <td>${esc(day.date)}</td>
       <td>${esc(day.day_type_label || day.day_type || "")}</td>
       <td>${(day.orders || []).length}</td>
-      <td class="${cls((day.daily || {}).usd_nq)}">${usd((day.daily || {}).usd_nq)}</td>
       <td class="${cls((day.daily || {}).usd_mnq)}">${usd((day.daily || {}).usd_mnq)}</td>
       <td>${esc(day.phase || "")}</td>
     </tr>`).join("");
     const cum = (book && book.cumulative) || {};
     const contract = (NQ && NQ.contract) || {};
+    const contractName = String(contract.name || "MNQ").replace(/^NQ/, "MNQ");
     $("#tab-nq").innerHTML = `
       <article class="panel">
-        <div class="ph"><h2>NQ PAPIER</h2><span class="hint">${esc(contract.name || "NQ")} · séparé du cumul 6E · pas de backtest</span></div>
+        <div class="ph"><h2>MNQ PAPIER</h2><span class="hint">${esc(contractName)} · séparé du cumul 6E · pas de backtest</span></div>
         <div class="banner rotation"><b>RÈGLES D'ERWAN</b><div>${esc(plan.text || "Ordres figés avant 10:00 Paris, à partir du profil de la veille.")}</div></div>
-        <div class="note">Livre à part : le résultat NQ n'entre pas dans le total 6E. Fenêtre 10:00–17:30 Paris, jours d'annonce compris. Fill conservateur (1 tick de traversée, stop prioritaire, 1 tick de glissement). Jusqu'à 3 reprises par niveau. Frais 3 $ l'aller-retour sur 1×NQ, 1,20 $ sur 1×MNQ. Stop plancher ${esc(scale.ticks || (book && book.min_stop_ticks) || 272)} ticks (${esc(scale.points || 68)} points, ${usd(scale.usd_nq || 1360)} / ${usd(scale.usd_mnq || 136)}). ${esc(scale.rule || (book && book.min_stop_rule) || "")}</div>
+        <div class="note">Livre à part : le résultat MNQ n'entre pas dans le total 6E. Fenêtre 10:00–17:30 Paris, jours d'annonce compris. Fill conservateur (1 tick de traversée, stop prioritaire, 1 tick de glissement). Jusqu'à 3 reprises par niveau. Frais 1,20 $ l'aller-retour sur 1×MNQ. Stop ${esc(ticks)} ticks (${esc(points)} points, ${nf(mnqRisk, 2)} $ MNQ). ${esc(scale.rule || (book && book.min_stop_rule) || "")}</div>
         ${(plan.news || []).length ? `<div class="note">Calendrier : ${plan.news.map((event) => esc(event.title) + (event.time ? " " + esc(event.time) : "")).join(" · ")} — séance tradée.</div>` : ""}
         <div class="kpis">
-          <div class="kpi"><span>Cumul NQ</span><b class="${cls(cum.usd_nq)}">${usd(cum.usd_nq)}</b></div>
           <div class="kpi"><span>Cumul MNQ</span><b class="${cls(cum.usd_mnq)}">${usd(cum.usd_mnq)}</b></div>
           <div class="kpi"><span>Roll</span><b>${esc(contract.next_roll || "—")}</b></div>
         </div>
@@ -735,8 +735,8 @@
         ${orders || `<div class="empty-box"><b>Pas encore d'ordre figé</b>${esc(plan.text || "")}</div>`}
       </article>
       <article class="panel">
-        <div class="ph"><h2>JOURNAL NQ</h2><span class="hint">depuis le ${esc((book && book.paper_start) || "2026-12-10")} · hors backtest · hors cumul 6E</span></div>
-        <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>NQ</th><th>MNQ</th><th>Phase</th></tr></thead><tbody>${rows || `<tr><td colspan="6">Aucun jour figé.</td></tr>`}</tbody></table></div>
+        <div class="ph"><h2>JOURNAL MNQ</h2><span class="hint">depuis le ${esc((book && book.paper_start) || "2026-12-10")} · hors backtest · hors cumul 6E</span></div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Ordres</th><th>MNQ</th><th>Phase</th></tr></thead><tbody>${rows || `<tr><td colspan="5">Aucun jour figé.</td></tr>`}</tbody></table></div>
       </article>`;
     drawNq();
   }
@@ -772,7 +772,7 @@
     return (day.results || []).filter((row) => String(row.id) === order.id || String(row.id).split("#")[0] === order.id);
   }
   function moneyOf(row, book) {
-    if (book === "nq") return { main: row.usd_nq, micro: row.usd_mnq, mainName: "NQ", microName: "MNQ" };
+    if (book === "nq") return { main: row.usd_mnq, mainName: "MNQ" };
     return { main: row.usd_6e, micro: row.usd_m6e, mainName: "6E", microName: "M6E" };
   }
   function sumBook(rows, book) {
@@ -789,10 +789,11 @@
     });
     return { main, micro, any };
   }
-  function stateOf(order, fills, phase) {
+  function stateOf(order, fills, phase, book) {
     const filled = fills.filter((row) => row.filled);
     if (filled.length) {
-      const pnl = filled.reduce((sum, row) => sum + (Number(row.usd_6e != null ? row.usd_6e : row.usd_nq) || 0), 0);
+      const pnlKey = book === "nq" ? "usd_mnq" : "usd_6e";
+      const pnl = filled.reduce((sum, row) => sum + (Number(row[pnlKey]) || 0), 0);
       if (pnl > 0) return { label: "Gagné", kind: "win" };
       if (pnl < 0) return { label: "Perdu", kind: "loss" };
       return { label: "Déclenché", kind: "flat" };
@@ -808,7 +809,7 @@
   }
   function tradeCard(order, day, phase, book, pxFn) {
     const fills = fillsOf(day, order);
-    const state = stateOf(order, fills, phase);
+    const state = stateOf(order, fills, phase, book);
     const filled = fills.filter((row) => row.filled);
     const lines = [
       `<li>Sens : <b>${esc(order.direction || "—")}</b></li>`,
@@ -831,7 +832,8 @@
       const whenOut = parisTime(row.exit_t);
       lines.push(`<li>Déclenché${whenIn ? " à " + esc(whenIn) : ""} à <b>${esc(pxFn(row.entry))}</b></li>`);
       lines.push(`<li>Sortie${whenOut ? " à " + esc(whenOut) : ""} à <b>${esc(pxFn(row.exit))}</b> · ${esc(row.state || "")}</li>`);
-      lines.push(`<li>Résultat : <b class="${cls(money.main)}">${usd(money.main)}</b> (${money.mainName}) · <b class="${cls(money.micro)}">${usd(money.micro)}</b> (${money.microName})</li>`);
+      const microBit = money.microName ? ` · <b class="${cls(money.micro)}">${usd(money.micro)}</b> (${money.microName})` : "";
+      lines.push(`<li>Résultat : <b class="${cls(money.main)}">${usd(money.main)}</b> (${money.mainName})${microBit}</li>`);
     });
     return `<div class="trade">
       <div class="trade-top"><b>${esc(order.label || order.setup || "Ordre")}</b><span class="state ${state.kind}">${esc(state.label)}</span></div>
@@ -839,7 +841,7 @@
     </div>`;
   }
   function bookBlock(title, hint, day, orders, phase, book, pxFn, apart) {
-    const names = book === "nq" ? ["NQ", "MNQ"] : ["6E", "M6E"];
+    const names = book === "nq" ? ["MNQ"] : ["6E", "M6E"];
     let body;
     if (!day) {
       body = `<p class="none-reason">Pas encore de journée au journal pour cette date.</p>`;
@@ -853,7 +855,9 @@
     const pending = orders.length && (phase === "avant" || phase === "en_cours");
     const totalLine = !day
       ? ""
-      : `<p class="today-total">Total du jour : ${pending ? "pas encore" : usd(total.main)} (${names[0]}) · ${pending ? "pas encore" : usd(total.micro)} (${names[1]})</p>`;
+      : names.length === 1
+        ? `<p class="today-total">Total du jour : ${pending ? "pas encore" : usd(total.main)} (${names[0]})</p>`
+        : `<p class="today-total">Total du jour : ${pending ? "pas encore" : usd(total.main)} (${names[0]}) · ${pending ? "pas encore" : usd(total.micro)} (${names[1]})</p>`;
     return `<article class="today-book${apart ? " apart" : ""}"><h3>${esc(title)}</h3>${hint ? `<p class="today-when">${esc(hint)}</p>` : ""}${body}${totalLine}</article>`;
   }
   function emptyCopy(day, book) {
@@ -896,7 +900,7 @@
       <p class="today-when">Heure de Paris. Les ordres du matin restent affichés ici. ${waiting ? "Le résultat en dollars arrive après 17:30." : ""}</p>
       ${bookBlock("6E · livre principal", "Règles d'Erwan", day6, mainOrders, phase6, "6e", px, false)}
       ${bookBlock("6E · livre secondaire", "VAH/VAL asiatique", day6, asianOrders, phase6, "6e-second", px, false)}
-      ${bookBlock("Nasdaq", "Livre à part : ce total n'est pas ajouté au 6E.", dayNq, nqOrders, phaseNq, "nq", nqPx, true)}`;
+      ${bookBlock("MNQ", "Livre à part : ce total n'est pas ajouté au 6E.", dayNq, nqOrders, phaseNq, "nq", nqPx, true)}`;
   }
 
   function renderAll() {
