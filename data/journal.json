@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T14:11:55.994614+01:00",
+  "updated": "2026-12-18T14:27:15.280836+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -694,7 +694,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-18T14:11:56.692412+01:00",
+    "updated": "2026-12-18T14:27:16.207031+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
