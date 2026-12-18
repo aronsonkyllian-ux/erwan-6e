@@ -1,6 +1,8 @@
 """NQ : tick, frais, roll. Pas de backtest."""
 
+import json
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -8,7 +10,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from engine.core import contract_on, money_6e, money_mnq, money_nq, simulate  # noqa: E402
-from engine.nq import build_nq_plans, build_nq_rolls, load_nq_config, third_friday  # noqa: E402
+from engine.journal import update_journal  # noqa: E402
+from engine.nq import (  # noqa: E402
+    build_nq_plans,
+    build_nq_rolls,
+    load_nq_config,
+    public_book,
+    third_friday,
+)
 
 PARIS = __import__("zoneinfo").ZoneInfo("Europe/Paris")
 TICK = 0.25
@@ -105,6 +114,86 @@ class BookTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit"], 979)
         self.assertEqual(trades[0]["net_usd_6e"], money_nq(979 - 1000, 1.5))
         self.assertEqual(trades[0]["net_usd_m6e"], money_mnq(979 - 1000, 0.6))
+
+
+class MorningPriceTests(unittest.TestCase):
+    def test_eight_oclock_price_flips_rotation_into_a_sell(self):
+        cfg = load_nq_config()
+        cfg["min_stop_ticks"] = 20
+        cfg["max_stop_ticks"] = 100
+        cfg["max_target_ticks"] = 120
+        cfg["min_va_ticks"] = 12
+        cfg["profile_bin_ticks"] = 4
+        cfg["tpo_row_ticks"] = 4
+        cfg["confluence_ticks"] = 10
+        cfg["breakout_ticks"] = 4
+        cfg["min_rr"] = 0.3
+        raw = _priced_day(date(2026, 12, 15), 21000.0) + _open_then_drive(date(2026, 12, 16), 21000.0, 19000.0)
+        night = datetime(2026, 12, 16, 1, 30, tzinfo=PARIS)
+        morning = datetime(2026, 12, 16, 8, 30, tzinfo=PARIS)
+        early, _sessions, _rolls = build_nq_plans(raw, cfg, now=night)
+        late, _sessions, _rolls = build_nq_plans(raw, cfg, now=morning)
+        before = next(item for item in early if item["date"] == "2026-12-16")
+        after = next(item for item in late if item["date"] == "2026-12-16")
+        self.assertEqual(before["mode"], "rotation")
+        self.assertIsNone(before["trend_rule"])
+        self.assertIn(after["mode"], ("desequilibre", "indefini"))
+        self.assertEqual(after["trend_rule"]["direction"], "VENTE")
+        self.assertIn("08:00", after["text"])
+
+    def test_public_book_keeps_nq_dollars_off_the_6e_keys(self):
+        cfg = load_nq_config()
+        cfg["paper_start"] = "2026-12-16"
+        cfg["asian_enabled"] = False
+        now = datetime(2026, 12, 16, 8, 30, tzinfo=PARIS)
+        plan = {
+            "date": "2026-12-16", "mode": "desequilibre",
+            "text": "Cours de 08:00 hors value area.",
+            "orders": [],
+            "trend_rule": {
+                "id": "trend-rule", "setup": "lvn", "label": "Retest LVN",
+                "direction": "ACHAT", "trend": True, "replay": True, "preplace": False,
+                "family": "tendance",
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            journal = update_journal(
+                {"plans": [plan]}, [], cfg, now=now,
+                daily_dir=root / "daily", journal_path=root / "journal.json",
+            )
+            book = public_book(journal, cfg)
+        self.assertNotIn("usd_6e", book["cumulative"])
+        self.assertNotIn("usd_m6e", book["cumulative"])
+        self.assertIn("usd_nq", book["cumulative"])
+        day = next(item for item in book["days"] if item["date"] == "2026-12-16")
+        self.assertEqual(day["day_type"], "desequilibre")
+        self.assertTrue(day.get("frozen_at"))
+        self.assertNotIn("usd_6e", day["daily"])
+        self.assertNotIn("usd_6e", day["cumulative"])
+        blob = json.dumps(book)
+        self.assertNotIn("usd_6e", blob)
+        self.assertNotIn("usd_m6e", blob)
+
+
+def _priced_day(day, price):
+    return _span(day, 0, 16 * 60, price)
+
+
+def _open_then_drive(day, inside, outside):
+    # Minuit dans la veille, puis le cours part sous la value area avant 08:00.
+    return _span(day, 0, 60, inside) + _span(day, 60, 8 * 60, outside)
+
+
+def _span(day, start_min, end_min, price):
+    bars = []
+    start = datetime(day.year, day.month, day.day, 0, 0, tzinfo=PARIS)
+    for minute in range(start_min, end_min, 5):
+        stamp = int((start + timedelta(minutes=minute)).timestamp())
+        bars.append({
+            "t": stamp, "o": price, "h": price + 1, "l": price - 1, "c": price, "v": 400,
+        })
+    return bars
 
 
 def _session(day):

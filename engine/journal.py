@@ -1,10 +1,16 @@
 """Journal papier prospectif, séparé du backtest historique.
 
 Chaque jour ouvré à partir de `paper_start` :
-- dès que le profil de la veille est là, les ordres du lendemain sont figés ;
-- un passage avant la fenêtre peut les préciser (ouverture, séance asiatique) ;
-- après la fenêtre, on ne les réécrit plus ;
-- au règlement, les conditions sont lues sur les barres, dans l'ordre.
+- dès que le profil de la veille est là, les ordres du lendemain sont figés
+  (filet de nuit, même si le cron du matin manque) ;
+- un passage à partir de 08:00 Europe/Paris et strictement avant la fenêtre
+  (10:00) relit une fois le type de jour, le sens, les niveaux et le VAH/VAL
+  asiatique sur le dernier cours, et note `refined_at` ;
+- un passage suivant avant la fenêtre ne réécrit plus ce plan, sauf pour poser
+  un VAH/VAL asiatique encore absent ;
+- à partir de la fenêtre, on ne réécrit plus rien ;
+- au règlement, les conditions sont lues sur les barres, dans l'ordre. Le sens
+  tendance figé le matin est celui qui est rejoué.
 
 Un marché fermé est un jour sans trade, connu à l'avance. Les annonces (CPI, NFP,
 BCE, Fed) sont tradées. Au roll, les niveaux d'Erwan de l'autre échéance ne sont
@@ -24,7 +30,9 @@ from .core import (
     build_rolls,
     events_on,
     group_sessions,
+    in_morning_refresh_window,
     ingest,
+    morning_refresh_at,
     price_of,
     simulate,
     to_tick,
@@ -378,6 +386,36 @@ def _order_signature(order):
     )
 
 
+def _same_plan(existing, new_doc):
+    if existing.get("day_type") != new_doc.get("day_type"):
+        return False
+    if (existing.get("reason") or "") != (new_doc.get("reason") or ""):
+        return False
+    return _same_orders(existing.get("orders") or [], new_doc.get("orders") or [])
+
+
+def _aware(value, tz):
+    if not value:
+        return None
+    try:
+        when = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(tz)
+
+
+def _morning_locked(existing, day, cfg):
+    """Un gel ou un rafraîchissement déjà posé à partir de 08:00 ne bouge plus."""
+    start = morning_refresh_at(day, cfg)
+    for key in ("refined_at", "frozen_at"):
+        when = _aware(existing.get(key), start.tzinfo)
+        if when is not None and when.date() == day and when >= start:
+            return True
+    return False
+
+
 def _same_orders(left, right):
     return [_order_signature(order) for order in left] == [_order_signature(order) for order in right]
 
@@ -458,6 +496,48 @@ def _refine(existing, new_doc, now):
         refined["rules_from"] = existing["rules_from"]
     if existing.get("window"):
         refined["window"] = existing["window"]
+    return refined
+
+
+def _refresh_morning(existing, new_doc, now):
+    """08:00 inclus, avant la fenêtre : le plan du jour est recalculé une fois."""
+    if _same_plan(existing, new_doc):
+        stamped = dict(existing)
+        stamped["refined_at"] = now.isoformat()
+        return stamped
+    refreshed = dict(new_doc)
+    refreshed["orders"] = list(new_doc.get("orders") or [])
+    refreshed["frozen_at"] = existing.get("frozen_at") or new_doc.get("frozen_at")
+    refreshed["refined_at"] = now.isoformat()
+    if existing.get("rules_from"):
+        refreshed["rules_from"] = existing["rules_from"]
+    if existing.get("window"):
+        refreshed["window"] = existing["window"]
+    if existing.get("prepared_from") and not refreshed.get("prepared_from"):
+        refreshed["prepared_from"] = existing["prepared_from"]
+    if existing.get("prior_va") and not refreshed.get("prior_va"):
+        refreshed["prior_va"] = existing["prior_va"]
+    return refreshed
+
+
+def _fill_missing_asian(existing, new_orders, now):
+    """Le matin a déjà figé le type de jour. On ne pose l'asiatique que s'il manque."""
+    old_orders = list(existing.get("orders") or [])
+    if _concrete_asian(old_orders) or not _concrete_asian(new_orders):
+        return existing
+    merged = [order for order in old_orders if not _is_asian(order)]
+    merged.extend(_concrete_asian(new_orders))
+    merged.sort(key=_result_rank)
+    refined = dict(existing)
+    refined["orders"] = merged
+    refined["refined_at"] = now.isoformat()
+    refined["no_trade"] = len(merged) == 0
+    refined["reasons"] = [] if merged else list(existing.get("reasons") or [])
+    refined["results"] = []
+    refined["results_locked"] = False
+    refined["results_provisional"] = False
+    refined["settled_at"] = None
+    refined["daily"] = _zero_daily(len(merged))
     return refined
 
 
@@ -595,7 +675,11 @@ def _journal_days(today, rolls, start, plans):
 
 
 def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=None):
-    """Met à jour le journal. Un gel peut être précisé avant la fenêtre, jamais après."""
+    """Met à jour le journal.
+
+    Le gel de nuit tient si le matin ne passe pas. Entre 08:00 et la fenêtre,
+    un passage relit le plan une fois. À partir de la fenêtre, plus rien ne change.
+    """
     tz = ZoneInfo(cfg["timezone"])
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -634,7 +718,13 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
         if existing and existing.get("orders_frozen") and now_ts >= window[0]:
             doc = existing
         elif existing and existing.get("orders_frozen") and now_ts < window[0] and not existing.get("results_locked") and plan:
-            doc = _refine(existing, _freeze_from_plan(day, plan, now, cfg), now)
+            new_doc = _freeze_from_plan(day, plan, now, cfg)
+            if in_morning_refresh_window(now, day, cfg, window[0]) and not _morning_locked(existing, day, cfg):
+                doc = _refresh_morning(existing, new_doc, now)
+            elif _morning_locked(existing, day, cfg):
+                doc = _fill_missing_asian(existing, new_doc.get("orders") or [], now)
+            else:
+                doc = _refine(existing, new_doc, now)
         elif existing and existing.get("orders_frozen"):
             doc = existing
         elif block:
@@ -663,7 +753,10 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
             wants_asian = any(order.get("replay") and _is_asian(order) for order in selected)
             if wants_trend:
                 from .strategy import replay_trend_orders
-                engine_orders.extend(replay_trend_orders(tick_bars, day, cfg))
+                rule = next(order for order in selected if order.get("replay") and not _is_asian(order))
+                engine_orders.extend(
+                    replay_trend_orders(tick_bars, day, cfg, direction=rule.get("direction"))
+                )
             if wants_asian:
                 from .strategy import replay_asian_orders
                 engine_orders.extend(replay_asian_orders(tick_bars, day, cfg))
@@ -741,9 +834,11 @@ def update_journal(site, raw_bars, cfg, now=None, daily_dir=None, journal_path=N
         },
         "note": (
             "Journal papier prospectif. Les ordres du lendemain sont figés dès que le profil "
-            "de la veille est là. Un passage avant 10:00 peut les préciser. Un passage après "
-            "10:00 ne les change plus. Ce qui dépend de l'ouverture ou de la séance asiatique "
-            "est une condition, rejouée sur les barres dans l'ordre. "
+            "de la veille est là : c'est le filet de nuit. Un passage entre 08:00 et 10:00 "
+            "Europe/Paris relit une fois le type de jour, le sens et les niveaux sur le "
+            "dernier cours, et note refined_at. Un passage après 10:00 ne les change plus. "
+            "Ce qui dépend encore de la séance asiatique est une condition, rejouée sur les "
+            "barres dans l'ordre. Le sens tendance figé le matin est celui du règlement. "
             "Les résultats utilisent le fill conservateur. "
             "Ce n'est pas le backtest historique. "
             + _rules_note(cfg)

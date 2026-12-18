@@ -234,22 +234,37 @@ def _target_pool(developing, prev_ref):
     return unique
 
 
-def trend_orders(session, prev, cfg, weekly_levels):
+def _trend_sign(direction):
+    if direction in (1, "ACHAT"):
+        return 1
+    if direction in (-1, "VENTE"):
+        return -1
+    return None
+
+
+def trend_orders(session, prev, cfg, weekly_levels, direction=None):
     """LVN du profil qui se construit, armé seulement avec les barres déjà closes.
 
     L'ouverture est hors de la value area de la veille. On achete (ou vend) le
     retest d'un LVN déjà cassé, et seulement si le prix et l'entrée sont du bon
     côté du VWAP connu à cette clôture. Le remplissage est pour une barre suivante.
+
+    `direction` fige le sens décidé au rafraîchissement de 08:00 (ACHAT / VENTE).
+    Sans lui, le sens est celui de l'ouverture de séance.
     """
     if prev is None:
         return []
     ref = prev.get("tpo") or prev.get("profile")
     if not ref:
         return []
+    forced = _trend_sign(direction)
     open_tick = session["open"]
-    if ref["val"] <= open_tick <= ref["vah"]:
-        return []
-    direction = 1 if open_tick > ref["vah"] else -1
+    if forced is None:
+        if ref["val"] <= open_tick <= ref["vah"]:
+            return []
+        direction = 1 if open_tick > ref["vah"] else -1
+    else:
+        direction = forced
     ahead = int(cfg["entry_ticks_ahead"])
     breakout = int(cfg["breakout_ticks"])
     bin_ticks = int(cfg["profile_bin_ticks"])
@@ -342,8 +357,12 @@ def trend_orders(session, prev, cfg, weekly_levels):
     return orders
 
 
-def replay_trend_orders(tick_bars, day, cfg):
-    """Rejoue le scan tendance sur les barres d'un jour déjà clos. Pas de barre future."""
+def replay_trend_orders(tick_bars, day, cfg, direction=None):
+    """Rejoue le scan tendance sur les barres d'un jour déjà clos. Pas de barre future.
+
+    `direction` est le sens figé le matin (ACHAT / VENTE). Sans lui, le scan
+    relit l'ouverture de séance.
+    """
     from .core import analyze_session, build_rolls, group_sessions, same_contract_prior
     sessions = [analyze_session(session, cfg) for session in group_sessions(tick_bars, cfg)]
     rolls = build_rolls()
@@ -351,7 +370,7 @@ def replay_trend_orders(tick_bars, day, cfg):
     if index is None:
         return []
     prev = same_contract_prior(sessions, index, rolls)
-    return trend_orders(sessions[index], prev, cfg, [])
+    return trend_orders(sessions[index], prev, cfg, [], direction=direction)
 
 
 def asian_replay_rule(cfg):

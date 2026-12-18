@@ -28,8 +28,11 @@ from .core import (
     ingest,
     is_closed_day,
     is_roll_day,
+    morning_reference_open,
+    morning_view,
     next_trading_day,
     price_of,
+    reads_morning_price,
     roll_on,
     same_contract_prior,
     weekly_levels_from,
@@ -89,8 +92,15 @@ def _news_titles(day):
     return [event["title"] for event in events_on(day) if event.get("blackout")]
 
 
-def build_nq_plans(raw_bars, cfg):
-    """Plans à partir de paper_start. L'historique sert seulement à la veille."""
+def build_nq_plans(raw_bars, cfg, now=None):
+    """Plans à partir de paper_start. L'historique sert seulement à la veille.
+
+    À partir de 08:00 Paris le jour même, le type de jour et le sens se lisent
+    sur le dernier cours d'avant 08:00, pas sur l'ouverture de minuit.
+    """
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
     tick = float(cfg["tick_6e"])
     rolls = build_nq_rolls()
     bars = ingest(raw_bars, tick)
@@ -132,6 +142,20 @@ def build_nq_plans(raw_bars, cfg):
         titles = _news_titles(session["date"])
         if titles and mode not in ("ferme",):
             text = f"{text} Annonce au calendrier ({', '.join(titles)}) : la séance est tradée."
+        trend_rule = _trend_rule(session, None if session["roll"] else prior, mode, cfg)
+        if (
+            reads_morning_price(now, session["date"], cfg)
+            and not session["roll"]
+            and not session["closed_market"]
+            and not session["too_short"]
+            and morning_reference_open(session, cfg) != session["open"]
+        ):
+            mode, text, orders, _ideas, trend_rule = morning_view(
+                session, prior, cfg, list(prev_levels),
+            )
+            orders = [order for order in orders if order.get("family") != "asie"]
+            if titles and mode not in ("ferme",):
+                text = f"{text} Annonce au calendrier ({', '.join(titles)}) : la séance est tradée."
         week_bars.extend(session["bars"])
         if session["date"] < start:
             continue
@@ -142,7 +166,7 @@ def build_nq_plans(raw_bars, cfg):
             "mode": mode,
             "text": text,
             "orders": plan_orders,
-            "trend_rule": _trend_rule(session, None if session["roll"] else prior, mode, cfg),
+            "trend_rule": trend_rule,
             "news": [
                 {"title": event["title"], "time": event.get("time")}
                 for event in events_on(session["date"])
@@ -158,7 +182,7 @@ def build_nq_plans(raw_bars, cfg):
                 finished = _week_profile(week_bars, cfg)
                 levels = weekly_levels_from(finished, "semaine") if finished else []
             forward = build_forward_plan(
-                focus, levels, cfg, rolls, int(datetime.now(timezone.utc).timestamp()),
+                focus, levels, cfg, rolls, int(now.timestamp()),
             )
             if forward:
                 plans.append(forward)
@@ -186,7 +210,7 @@ def _public_day(day):
         if "usd_m6e" in item:
             item["usd_mnq"] = item.pop("usd_m6e")
         results.append(item)
-    return {
+    out = {
         "date": day.get("date"),
         "book": "NQ",
         "phase": day.get("phase"),
@@ -204,6 +228,9 @@ def _public_day(day):
         "upcoming": day.get("upcoming"),
         "separate_from_6e": True,
     }
+    if day.get("refined_at"):
+        out["refined_at"] = day["refined_at"]
+    return out
 
 
 def public_book(journal, cfg):
@@ -287,7 +314,7 @@ def publish_nq(raw_bars, cfg=None, now=None, journal_path=None):
     """Figé le livre NQ et l'ajoute à data/journal.json sans toucher au cumul 6E."""
     cfg = cfg or load_nq_config()
     now = now or datetime.now(timezone.utc)
-    plans, sessions, rolls = build_nq_plans(raw_bars, cfg)
+    plans, sessions, rolls = build_nq_plans(raw_bars, cfg, now=now)
     nq_root = ROOT / "data" / "nq"
     internal = update_journal(
         {"plans": plans},

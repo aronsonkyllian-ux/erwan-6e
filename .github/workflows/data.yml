@@ -7,9 +7,15 @@ on:
     # calendrier à part, avec une heure d'écart : un retard n'efface pas les
     # autres minutes. Un seul passage dans la nuit suffit pour figer le lendemain.
     #
-    # Gel, de ~18:00 la veille à ~09:45 Paris, hiver (UTC+1) et été (UTC+2).
+    # Gel de nuit, puis rafraîchissement du matin, hiver (UTC+1) et été (UTC+2).
     # 16:07 UTC = 17:07 hiver / 18:07 été.
-    # 08:47 UTC = 09:47 hiver / 10:47 été (après 10:00 en été : le code ne change plus les ordres).
+    # Le matin, le code relit le plan entre 08:00 et 10:00 Paris, une fois.
+    # Créneaux dans cette plage (minutes 7, 27, 47 — pas les quarts d'heure) :
+    #   hiver  07:07–08:47 UTC = 08:07–09:47 Paris
+    #   été    06:07–07:47 UTC = 08:07–09:47 Paris
+    # 08:47 UTC = 09:47 hiver (encore avant 10:00) / 10:47 été (la fenêtre est
+    # ouverte : le code ne change plus les ordres). Les heures 6 et 7 UTC
+    # couvrent l'été, les heures 7 et 8 UTC couvrent l'hiver.
     - cron: "7 16-23 * * 0-5"
     - cron: "27 16-23 * * 0-5"
     - cron: "47 16-23 * * 0-5"
