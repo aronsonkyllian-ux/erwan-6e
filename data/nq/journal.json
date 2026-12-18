@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T06:58:01.423789+01:00",
+  "updated": "2026-12-18T12:10:27.935306+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -428,7 +428,7 @@
       },
       "provisional": false,
       "rules_from": "2026-12-10",
-      "phase": "fige",
+      "phase": "en_seance",
       "upcoming": false,
       "window": {
         "start": "2026-12-18T10:00:00+01:00",
