@@ -21,8 +21,8 @@
   "ignore_tail_singles": false,
   "entry_ticks_ahead": 1,
   "tp_ticks_before": 2,
-  "min_stop_ticks": 272,
-  "max_stop_ticks": 1360,
+  "min_stop_ticks": 80,
+  "max_stop_ticks": 80,
   "max_target_ticks": 1632,
   "min_rr": 1.0,
   "min_va_ticks": 164,
@@ -45,15 +45,10 @@
   "skip_news_days": false,
   "asian_enabled": false,
   "min_stop_scale": {
-    "rule": "20 × (médiane d'amplitude journalière NQ en ticks) / (médiane 6E), arrondi au multiple de 4 le plus proche, plancher 40. Une seule formule, aucun backtest.",
-    "sample": "Yahoo 6E=F et NQ=F, journalier, 2 ans, relevé le 10 décembre 2026",
-    "median_day_ticks_6e": 122.5,
-    "median_day_points_nq": 415.25,
-    "median_day_ticks_nq": 1661,
-    "raw_ticks": 271.2,
-    "ticks": 272,
-    "points": 68,
-    "usd_nq": 1360,
-    "usd_mnq": 136
+    "rule": "Même mécanisme que le 6E : on élargit un stop plus court jusqu'au plancher, et on refuse un stop plus long que le plafond. Ici plancher = plafond = 80 ticks, donc le stop pris est toujours 80 ticks et ne dépasse jamais 80. 20 points, 40 $ sur 1×MNQ. Décision de compte, aucun backtest.",
+    "ticks": 80,
+    "points": 20,
+    "usd_nq": 400,
+    "usd_mnq": 40
   }
 }

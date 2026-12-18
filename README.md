@@ -58,7 +58,7 @@ Onglet **NQ**. Future E-mini Nasdaq-100, données Yahoo `NQ=F` en 5 minutes. Mê
 
 Fenêtre 10:00–17:30 Paris. Jours d'annonce tradés. Fill conservateur identique au 6E (1 tick de traversée, stop prioritaire dans la barre, 1 tick de glissement, jusqu'à 3 reprises par niveau, une seule position ouverte). Au roll (lundi de la semaine du 3e vendredi, quatre jours avant l'échéance), le profil de l'autre échéance n'est pas repris. Décembre 2026 : roll le 14, de NQZ26 vers NQH27.
 
-Stop plancher **272 ticks** (68 points, 1 360 $ sur 1×NQ). Le plancher 6E est 20 ticks, soit environ 16 % de la médiane d'amplitude journalière Yahoo sur 2 ans (122,5 ticks). La médiane NQ sur la même fenêtre est 415,25 points, soit 1 661 ticks. 20 × 1 661 / 122,5 = 271 ticks, arrondi au multiple de 4 : 272. Les autres distances du moteur (stop max, objectif max, pas du profil) sont multipliées par 272/20. Ce chiffre n'a pas été choisi en regardant un P&L : il n'y a pas de backtest NQ.
+Stop **80 ticks** (20 points, 40 $ sur 1×MNQ, 400 $ sur 1×NQ). Même mécanisme que le 6E : le plancher élargit un stop plus court, le plafond refuse un stop plus long. Sur le 6E le plancher est 20 ticks et le plafond 100. Sur le NQ les deux valent 80, donc le stop pris est toujours 80 ticks et ne dépasse jamais 80. C'est le risque du compte MNQ (drawdown 500 $), pas un résultat de backtest. Les autres distances (pas du profil, objectif max, confluence) restent l'ancienne échelle d'amplitude 272/20.
 
 ## Backtest
 

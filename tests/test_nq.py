@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from engine.core import contract_on, money_6e, money_mnq, money_nq, simulate  # noqa: E402
+from engine.core import contract_on, money_6e, money_mnq, money_nq, simulate, structural_stop  # noqa: E402
 from engine.journal import update_journal  # noqa: E402
 from engine.nq import (  # noqa: E402
     build_nq_plans,
@@ -54,16 +54,52 @@ class RollTests(unittest.TestCase):
 
 
 class BookTests(unittest.TestCase):
-    def test_stop_floor_is_the_documented_scale_not_a_search(self):
+    def test_stop_is_eighty_ticks_and_never_wider(self):
         cfg = load_nq_config()
-        self.assertEqual(cfg["min_stop_ticks"], 272)
-        self.assertEqual(cfg["min_stop_scale"]["ticks"], 272)
-        self.assertEqual(cfg["max_stop_ticks"], 1360)
+        floor = int(cfg["min_stop_ticks"])
+        cap = int(cfg["max_stop_ticks"])
+        scale = cfg["min_stop_scale"]
+        self.assertEqual(floor, 80)
+        self.assertEqual(cap, 80)
+        self.assertLessEqual(cap, 80)
+        self.assertEqual(scale["ticks"], 80)
+        self.assertEqual(scale["points"], 20)
+        self.assertEqual(scale["usd_nq"], 400)
+        self.assertEqual(scale["usd_mnq"], 40)
+        self.assertEqual(money_nq(-80, 0), -400.0)
+        self.assertEqual(money_mnq(-80, 0), -40.0)
+        self.assertIn("aucun backtest", scale["rule"])
+        self.assertIn("80", scale["rule"])
         self.assertFalse(cfg["asian_enabled"])
         self.assertFalse(cfg["apply_news_blackout"])
         self.assertEqual(cfg["commission_6e"], 1.5)
         self.assertEqual(cfg["commission_m6e"], 0.6)
-        self.assertIn("aucun backtest", cfg["min_stop_scale"]["rule"])
+        six = json.loads((Path(__file__).resolve().parents[1] / "config.json").read_text())
+        self.assertEqual(six["min_stop_ticks"], 20)
+        self.assertEqual(six["max_stop_ticks"], 100)
+        # Plus court que le plancher : élargi à 80, comme le 6E élargit à 20.
+        tight = structural_stop(
+            [{"p": 990, "lo": 980, "hi": 995}],
+            1000, 1, 1001, floor, cap,
+        )
+        self.assertIsNotNone(tight)
+        self.assertEqual(1001 - tight["sl"], 80)
+        self.assertTrue(tight["widened"])
+        # Déjà à 80 ticks : conservé.
+        exact = structural_stop(
+            [{"p": 960, "lo": 922, "hi": 999}],
+            1000, 1, 1001, floor, cap,
+        )
+        self.assertEqual(1001 - exact["sl"], 80)
+        self.assertFalse(exact["widened"])
+        # Plus long que le plafond : refusé, le stop ne dépasse pas 80.
+        wide = structural_stop(
+            [{"p": 800, "lo": 790, "hi": 810}],
+            1000, 1, 1001, floor, cap,
+        )
+        self.assertIsNone(wide)
+        missing = structural_stop([], 1000, 1, 1001, floor, cap)
+        self.assertEqual(1001 - missing["sl"], 80)
 
     def test_plans_use_erwan_only(self):
         cfg = load_nq_config()
@@ -174,6 +210,153 @@ class MorningPriceTests(unittest.TestCase):
         blob = json.dumps(book)
         self.assertNotIn("usd_6e", blob)
         self.assertNotIn("usd_m6e", blob)
+        self.assertEqual(book["min_stop_ticks"], 80)
+        self.assertEqual(book["max_stop_ticks"], 80)
+        self.assertEqual(book["min_stop_usd_mnq"], 40)
+        self.assertEqual(book["min_stop_usd_nq"], 400)
+        self.assertTrue(book["separate_from_6e"])
+        self.assertTrue(book["no_backtest"])
+        self.assertNotIn("usd_nq", book)  # le cumul est sous book["cumulative"], pas à la racine du 6E
+        self.assertIn("usd_nq", book["cumulative"])
+        self.assertIn("usd_mnq", book["cumulative"])
+
+
+class SettledBookTests(unittest.TestCase):
+    def test_published_stop_is_eighty_and_december_17_stays(self):
+        root = Path(__file__).resolve().parents[1]
+        journal = json.loads((root / "data" / "journal.json").read_text(encoding="utf-8"))
+        nq = journal["nq"]
+        self.assertEqual(nq["min_stop_ticks"], 80)
+        self.assertEqual(nq["max_stop_ticks"], 80)
+        self.assertEqual(nq["min_stop_points"], 20)
+        self.assertEqual(nq["min_stop_usd_nq"], 400)
+        self.assertEqual(nq["min_stop_usd_mnq"], 40)
+        self.assertTrue(nq["separate_from_6e"])
+        self.assertTrue(nq["no_backtest"])
+        self.assertNotIn("usd_nq", journal["cumulative"])
+        self.assertNotIn("usd_mnq", journal["cumulative"])
+        day = next(item for item in nq["days"] if item["date"] == "2026-12-17")
+        self.assertEqual(day["phase"], "regle")
+        self.assertTrue(day["orders_frozen"])
+        self.assertEqual(day["daily"]["ticks"], 277)
+        self.assertEqual(day["daily"]["usd_nq"], 1382.0)
+        self.assertEqual(day["daily"]["usd_mnq"], 137.3)
+        result = day["results"][0]
+        self.assertEqual(result["state"], "objectif")
+        self.assertEqual(result["ticks"], 277)
+        self.assertEqual(result["entry"], 26957.25)
+        self.assertEqual(result["exit"], 27026.5)
+        self.assertEqual(result["sl"], 26889.25)
+        self.assertEqual(result["tp"], 27026.5)
+        self.assertEqual(result["usd_nq"], 1382.0)
+        self.assertEqual(result["usd_mnq"], 137.3)
+        self.assertEqual(nq["cumulative"]["usd_nq"], 1382.0)
+        self.assertEqual(nq["cumulative"]["usd_mnq"], 137.3)
+        snapshot = json.loads((root / "data" / "nq.json").read_text(encoding="utf-8"))
+        self.assertEqual(snapshot["min_stop"]["ticks"], 80)
+        self.assertEqual(snapshot["min_stop"]["usd_mnq"], 40)
+        self.assertEqual(snapshot["min_stop"]["usd_nq"], 400)
+        self.assertTrue(snapshot["no_backtest"])
+        self.assertTrue(snapshot["separate_from_6e"])
+
+    def test_locked_session_is_not_resimulated_when_the_stop_changes(self):
+        cfg = load_nq_config()
+        cfg["paper_start"] = "2026-12-17"
+        result = {
+            "id": "lvn-old",
+            "setup": "lvn",
+            "label": "Retest LVN",
+            "family": "tendance",
+            "role": "principale",
+            "attempt": 1,
+            "direction": "ACHAT",
+            "filled": True,
+            "state": "objectif",
+            "ticks": 277,
+            "usd_6e": 1382.0,
+            "usd_m6e": 137.3,
+            "entry": 26957.25,
+            "exit": 27026.5,
+            "sl": 26889.25,
+            "tp": 27026.5,
+        }
+        doc = {
+            "date": "2026-12-17",
+            "paper": True,
+            "fill": "conservative",
+            "day_type": "indefini",
+            "day_type_label": "Indéfini",
+            "reason": "déjà réglé",
+            "reasons": [],
+            "no_trade": False,
+            "orders_frozen": True,
+            "frozen_at": "2026-12-17T04:10:06+01:00",
+            "orders": [{
+                "id": "trend-rule", "setup": "lvn", "label": "Retest LVN",
+                "direction": "ACHAT", "trend": True, "replay": True,
+                "preplace": False, "family": "tendance", "role": "principale",
+            }],
+            "results": [result],
+            "results_locked": True,
+            "settled_at": "2026-12-17T18:00:00+01:00",
+            "daily": {
+                "ticks": 277, "usd_6e": 1382.0, "usd_m6e": 137.3,
+                "n_orders": 1, "n_filled": 1,
+            },
+            "window": {
+                "start": "2026-12-17T10:00:00+01:00",
+                "end": "2026-12-17T17:30:00+01:00",
+            },
+            "phase": "regle",
+        }
+        now = datetime(2026, 12, 18, 8, 0, tzinfo=PARIS)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            daily = root / "daily"
+            daily.mkdir()
+            (daily / "2026-12-17.json").write_text(
+                json.dumps(doc), encoding="utf-8",
+            )
+            update_journal(
+                {"plans": [{
+                    "date": "2026-12-17", "mode": "rotation", "text": "nouveau",
+                    "orders": [{
+                        "id": "val-9", "setup": "val", "label": "VAL",
+                        "direction": "VENTE", "entry": 1, "sl": 2, "tp": 3,
+                        "family": "rotation", "role": "principale",
+                    }],
+                }]},
+                [],
+                cfg,
+                now=now,
+                daily_dir=daily,
+                journal_path=root / "journal.json",
+            )
+            saved = json.loads((daily / "2026-12-17.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["results"], [result])
+        self.assertEqual(saved["orders"][0]["id"], "trend-rule")
+        self.assertEqual(saved["daily"]["usd_6e"], 1382.0)
+        self.assertEqual(saved["daily"]["usd_m6e"], 137.3)
+        self.assertTrue(saved["results_locked"])
+        self.assertEqual(saved["frozen_at"], doc["frozen_at"])
+
+    def test_pages_show_mnq_dollars_only(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "index.html").read_text(encoding="utf-8")
+        app = (root / "app.js").read_text(encoding="utf-8")
+        self.assertIn(">MNQ<", html)
+        self.assertNotIn(">NQ<", html)
+        self.assertNotIn("tick 0,25 = 5 $", html)
+        self.assertIn("tick 0,25 = 0,50 $", html)
+        self.assertNotIn("usd_nq", app)
+        self.assertNotIn(">Cumul NQ<", app)
+        self.assertNotIn(">JOURNAL NQ<", app)
+        self.assertNotIn(">NQ PAPIER<", app)
+        self.assertIn(">Cumul MNQ<", app)
+        self.assertIn(">JOURNAL MNQ<", app)
+        self.assertIn(">MNQ PAPIER<", app)
+        self.assertNotIn("272", app)
+        self.assertNotIn("1360", app)
 
 
 def _priced_day(day, price):

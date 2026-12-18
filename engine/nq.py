@@ -2,8 +2,12 @@
 
 Mêmes règles d'Erwan que le livre principal 6E (rotation, POC au 2e contact,
 VAL/VAH, retest LVN conditionnel), sans le setup asiatique et sans backtest.
-Les distances en ticks sont l'échelle 6E multipliée par 272/20. Le 272 est le
-plancher documenté dans nq.json : il n'a pas été choisi en regardant un résultat.
+Le stop suit le même couple plancher / plafond que le 6E (20 / 100) : un stop
+plus court est élargi au plancher, un stop plus long que le plafond est refusé.
+Pour le NQ les deux valent 80 ticks, donc le stop pris est toujours 80 ticks
+(20 points, 40 $ sur 1×MNQ, 400 $ sur 1×NQ) et ne dépasse jamais 80. Les autres
+distances (pas du profil, objectif max, confluence) restent l'échelle d'amplitude
+272/20 : ce n'est pas le risque du compte.
 """
 
 from __future__ import annotations
@@ -248,9 +252,10 @@ def public_book(journal, cfg):
         "updated": journal.get("updated"),
         "window": "10:00–17:30 Europe/Paris",
         "min_stop_ticks": int(cfg["min_stop_ticks"]),
-        "min_stop_points": scale.get("points") or 68,
-        "min_stop_usd_nq": scale.get("usd_nq") or 1360,
-        "min_stop_usd_mnq": scale.get("usd_mnq") or 136,
+        "max_stop_ticks": int(cfg["max_stop_ticks"]),
+        "min_stop_points": scale.get("points") or 20,
+        "min_stop_usd_nq": scale.get("usd_nq") or 400,
+        "min_stop_usd_mnq": scale.get("usd_mnq") or 40,
         "min_stop_rule": scale.get("rule") or "",
         "min_stop_scale": scale,
         "commission_round_trip_nq": 3,
@@ -259,9 +264,10 @@ def public_book(journal, cfg):
         "note": (
             "Livre papier Nasdaq, séparé du cumul 6E. Pas de backtest : le jugement se fait "
             "sur les séances à partir du 10 décembre 2026. Règles d'Erwan (rotation et retest LVN), "
-            f"stop plancher {cfg['min_stop_ticks']} ticks, fenêtre 10:00–17:30 Paris, "
+            f"stop {cfg['min_stop_ticks']} ticks (plancher {cfg['min_stop_ticks']}, "
+            f"plafond {cfg['max_stop_ticks']}, jamais au-delà), fenêtre 10:00–17:30 Paris, "
             "jours d'annonce tradés, jusqu'à 3 reprises par niveau. "
-            "Frais 3 $ l'aller-retour sur 1×NQ et 1,20 $ sur 1×MNQ."
+            "Frais 1,20 $ l'aller-retour sur 1×MNQ."
         ),
         "days": days,
         "cumulative": cumulative,
