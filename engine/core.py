@@ -71,6 +71,9 @@ DEFAULTS = {
 
 MONTH_CODE = {3: "H", 6: "M", 9: "U", 12: "Z"}
 TPO_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+# Heure Paris à laquelle le type de jour est relu (fin de séance asiatique).
+# Le gel de nuit reste le filet si aucun passage n'a lieu avant la fenêtre.
+MORNING_REFRESH_HM = "08:00"
 
 # Annonces à fort impact, affichées au calendrier. Depuis le 10 décembre 2026
 # la séance n'est plus sautée : les ordres restent actifs, l'annonce est marquée.
@@ -611,7 +614,7 @@ def analyze_session(session, cfg):
     return session
 
 
-def classify_mode(open_tick, prev):
+def classify_mode(open_tick, prev, *, price_label="Ouverture"):
     if prev is None:
         return "sans_veille", "Pas de profil de veille sur le même contrat (début d'historique ou lendemain de roll)."
     ref = prev.get("tpo") or prev.get("profile")
@@ -620,18 +623,18 @@ def classify_mode(open_tick, prev):
     if ref["val"] <= open_tick <= ref["vah"]:
         return (
             "rotation",
-            "Ouverture dans la value area de la veille : marché équilibré, fade. [E]",
+            f"{price_label} dans la value area de la veille : marché équilibré, fade. [E]",
         )
     if open_tick > prev["high"] or open_tick < prev["low"]:
         side = "au-dessus" if open_tick > prev["high"] else "en dessous"
         return (
             "desequilibre",
-            f"Ouverture {side} du range et hors value area : pas d'ordre à l'avance. "
+            f"{price_label} {side} du range et hors value area : pas d'ordre à l'avance. "
             "Conditionnel — si cassure confirmée + retest du LVN côté VWAP. [E]",
         )
     return (
         "indefini",
-        "Ouverture dans le range mais hors value area : setup tendance, "
+        f"{price_label} dans le range mais hors value area : setup tendance, "
         "retest du LVN dans le sens de la cassure, seulement côté VWAP. "
         "Pas d'ordre posé à l'avance. [E]",
     )
@@ -818,9 +821,9 @@ def _with_asian(session, cfg, orders):
     return orders + extra
 
 
-def build_orders(session, prev, cfg, weekly_levels):
+def build_orders(session, prev, cfg, weekly_levels, price_label="Ouverture"):
     """Ordres du jour. La tendance est conditionnelle (pas pré-placée)."""
-    mode, text = classify_mode(session["open"], prev)
+    mode, text = classify_mode(session["open"], prev, price_label=price_label)
     if mode != "rotation" or prev is None:
         orders = []
         if mode in ("desequilibre", "indefini") and prev is not None and cfg.get("trend_enabled", True):
@@ -2117,6 +2120,59 @@ def _trend_rule(session, prior, mode, cfg):
     }
 
 
+def morning_refresh_at(day, cfg):
+    """08:00 Europe/Paris, le jour `day`."""
+    tz = ZoneInfo(cfg["timezone"])
+    hour, minute = parse_hm(MORNING_REFRESH_HM)
+    return datetime.combine(day, time(hour, minute), tzinfo=tz)
+
+
+def reads_morning_price(now, day, cfg):
+    """Vrai à partir de 08:00 Paris le jour même, y compris après la fenêtre."""
+    if now is None:
+        return False
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    local = now.astimezone(ZoneInfo(cfg["timezone"]))
+    if local.date() != day:
+        return False
+    return local >= morning_refresh_at(day, cfg)
+
+
+def in_morning_refresh_window(now, day, cfg, window_start=None):
+    """08:00 inclus, strictement avant l'ouverture de la fenêtre (10:00)."""
+    if not reads_morning_price(now, day, cfg):
+        return False
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    if window_start is None:
+        window_start, _end = window_bounds(day, cfg)
+    return int(now.timestamp()) < int(window_start)
+
+
+def morning_reference_open(session, cfg):
+    """Dernier cours avant 08:00. Sans barre, on garde l'ouverture de séance."""
+    fallback = session.get("open")
+    bars = session.get("bars") or []
+    if fallback is None:
+        return fallback
+    cutoff = int(morning_refresh_at(session["date"], cfg).timestamp())
+    prior = [bar for bar in bars if int(bar["t"]) < cutoff]
+    if not prior:
+        return int(fallback)
+    return int(prior[-1]["c"])
+
+
+def morning_view(session, prior, cfg, levels):
+    """Même construction que le plan du jour, lue sur le cours de 08:00."""
+    priced = dict(session)
+    priced["open"] = morning_reference_open(session, cfg)
+    mode, text, orders, ideas = build_orders(
+        priced, prior, cfg, levels or [], price_label="Cours de 08:00",
+    )
+    return mode, text, orders, ideas, _trend_rule(priced, prior, mode, cfg)
+
+
 def _stats_public(trades):
     stats = summarize(trades)
     stats.pop("equity", None)
@@ -2298,19 +2354,40 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
         if cons_open:
             open_cons = (session["date"], cons_open)
 
+        plan_mode, plan_text, plan_source, plan_ideas = mode, text, orders, ideas
+        trend_rule = _trend_rule(session, prior, mode, cfg)
+        # Le backtest garde l'ouverture de minuit. Le plan du jour, à partir de
+        # 08:00, se relit sur le dernier cours d'avant 08:00 : c'est lui que le
+        # journal peut figer avant 10:00. Après 10:00 le journal n'en tient plus compte.
+        if (
+            reads_morning_price(now, session["date"], cfg)
+            and not session["roll"]
+            and not session["closed_market"]
+            and not session["too_short"]
+            and morning_reference_open(session, cfg) != session["open"]
+        ):
+            plan_mode, plan_text, plan_source, plan_ideas, trend_rule = morning_view(
+                session, prior, cfg, levels,
+            )
+            if news_titles and plan_mode not in ("ferme",):
+                plan_text = (
+                    f"{plan_text} Annonce au calendrier ({news_titles}) : la séance est tradée."
+                )
         plan_orders = []
-        for order in orders:
+        same_as_backtest = plan_source is orders
+        for order in plan_source:
             exported = _export_order(order, tick, cfg)
-            exported["sim"] = {
-                "touch": touch_states.get(order["id"]),
-                "conservative": cons_states.get(order["id"]),
-            }
+            if same_as_backtest:
+                exported["sim"] = {
+                    "touch": touch_states.get(order["id"]),
+                    "conservative": cons_states.get(order["id"]),
+                }
             plan_orders.append(exported)
         plans.append({
             "date": session["date"].isoformat(),
             "contract": session["contract"],
-            "mode": mode,
-            "text": text,
+            "mode": plan_mode,
+            "text": plan_text,
             "live": not allow_flatten,
             "news": [
                 {"title": event["title"], "time": event.get("time"), "tag": event.get("tag"), "blackout": bool(event.get("blackout"))}
@@ -2322,8 +2399,8 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
             ],
             "window": {"start": w0, "end": w1},
             "orders": plan_orders,
-            "ideas": [_export_order(idea, tick, cfg) for idea in ideas],
-            "trend_rule": _trend_rule(session, prior, mode, cfg),
+            "ideas": [_export_order(idea, tick, cfg) for idea in plan_ideas],
+            "trend_rule": trend_rule,
             "prior_date": prior["date"].isoformat() if prior else None,
         })
 
@@ -2409,7 +2486,7 @@ def build_site(raw_5m, raw_1h=None, raw_1d=None, cfg=None, now=None):
         intraday = {
             "date": focus["date"].isoformat(),
             "contract": focus["contract"],
-            "mode": focus["mode"],
+            "mode": focus_plan["mode"] if focus_plan else focus["mode"],
             "text": focus_plan["text"] if focus_plan else "",
             "live": bool(focus_plan and focus_plan["live"]),
             "open": price_of(focus["open"], tick),

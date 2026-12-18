@@ -257,6 +257,24 @@ class RulesTests(unittest.TestCase):
         self.assertTrue(all(order.get("trend") for order in plan["orders"]))
         self.assertFalse(any(trade["date"] == "2026-12-08" for trade in site["backtest"]["touch"]["trades"]))
 
+    def test_morning_price_reclassifies_the_plan_not_the_backtest(self):
+        cfg = load_config()
+        cfg["asian_enabled"] = False
+        cfg["min_rr"] = 0.2
+        cfg["min_va_ticks"] = 4
+        raw = _flat_session(date(2026, 12, 15), 1.10) + _drive_after_midnight(date(2026, 12, 16), 1.10, 1.14)
+        night = build_site(raw, cfg=cfg, now=datetime(2026, 12, 16, 1, 30, tzinfo=PARIS))
+        morning = build_site(raw, cfg=cfg, now=datetime(2026, 12, 16, 8, 30, tzinfo=PARIS))
+        before = next(item for item in night["plans"] if item["date"] == "2026-12-16")
+        after = next(item for item in morning["plans"] if item["date"] == "2026-12-16")
+        self.assertEqual(before["mode"], "rotation")
+        self.assertIsNone(before["trend_rule"])
+        self.assertIn(after["mode"], ("desequilibre", "indefini"))
+        self.assertEqual(after["trend_rule"]["direction"], "ACHAT")
+        self.assertIn("08:00", after["text"])
+        self.assertEqual(night["backtest"]["days"]["rotation"], morning["backtest"]["days"]["rotation"])
+        self.assertEqual(morning["intraday"]["mode"], after["mode"])
+
     def test_rotation_places_at_most_three_orders(self):
         cfg = _tight_cfg()
         raw = _session_bars(date(2026, 12, 7)) + _session_bars(date(2026, 12, 8), shift=0)
@@ -287,6 +305,25 @@ def _tight_cfg():
     cfg["entry_ticks_ahead"] = 1
     cfg["confluence_ticks"] = 20
     return cfg
+
+
+def _flat_session(day, price):
+    return _price_span(day, 0, 16 * 60, price)
+
+
+def _drive_after_midnight(day, inside, outside):
+    return _price_span(day, 0, 60, inside) + _price_span(day, 60, 8 * 60, outside)
+
+
+def _price_span(day, start_min, end_min, price):
+    bars = []
+    start = datetime(day.year, day.month, day.day, 0, 0, tzinfo=PARIS)
+    for minute in range(start_min, end_min, 5):
+        stamp = int((start + timedelta(minutes=minute)).timestamp())
+        bars.append({
+            "t": stamp, "o": price, "h": price + 0.0002, "l": price - 0.0002, "c": price, "v": 400,
+        })
+    return bars
 
 
 def _session_bars(day, shift=0):

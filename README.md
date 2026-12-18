@@ -33,8 +33,8 @@ Ce n'est pas un conseil en investissement. Aucun ordre n'est envoyé à un court
 
 À chaque passage du workflow :
 
-- dès que le profil de la veille est complet (le soir ou dans la nuit), les ordres du **lendemain** sont **figés** dans `data/daily/<date>.json`. Un passage avant 10:00 peut les préciser. Un passage après 10:00 ne les change plus ;
-- l'ouverture dans ou hors value area, et le VAH/VAL asiatique (connu vers 08:00), sont des **conditions**. Le règlement les lit sur les barres, dans l'ordre. On n'ajoute pas d'ordre après 10:00 ;
+- dès que le profil de la veille est complet (le soir ou dans la nuit), les ordres du **lendemain** sont **figés** dans `data/daily/<date>.json`. Ce gel de nuit est le filet : s'il n'y a aucun passage le matin, c'est lui qui est tradé ;
+- un passage entre **08:00 et 10:00** Europe/Paris (08:00 inclus, 10:00 exclu) relit **une fois** le type de jour, le sens (rotation ou tendance ACHAT/VENTE) et les niveaux sur le dernier cours d'avant 08:00, pour le 6E et pour le NQ. Il note `refined_at`. Le VAH/VAL asiatique du 6E, s'il n'était pas encore chiffré, peut encore être posé par un passage suivant avant 10:00. Un passage après 10:00 ne change plus rien ;
 - si aucun gel n'existe à 10:00, **aucun ordre n'est inventé après coup** ;
 - **après 17:30**, les ordres figés sont simulés sur les vraies barres (fill conservateur : traversée d'au moins 1 tick, 1 tick de glissement sur le stop, commission 1,50 $ / côté en 6E soit 3 $ l'aller-retour, et 0,60 $ / côté en M6E).
 
@@ -76,7 +76,7 @@ Le poids statistique est faible. Sur des barres de 5 minutes, la mèche dépasse
 
 ## Workflow
 
-`.github/workflows/data.yml` — beaucoup de créneaux espacés, de ~18:00 la veille à ~09:45 Paris (minutes 7, 27 et 47, pas les quarts d'heure que GitHub sature), plus le règlement après 17:30 et le dimanche soir, et à la main (`workflow_dispatch`). Un seul passage dans la nuit suffit : il fige déjà le lendemain. Un passage en retard rattrape les jours non réglés ; après 10:00 il ne réécrit pas un gel. Il pousse les JSON puis publie le site. Le déploiement Pages réessaie si l'artefact n'est pas encore visible : c'est ce qui a fait échouer le passage du 15 décembre 2026 à 13:18 Paris. Un commit du robot ne déclenche pas `pages.yml`.
+`.github/workflows/data.yml` — beaucoup de créneaux espacés, de ~18:00 la veille à ~09:45 Paris (minutes 7, 27 et 47, pas les quarts d'heure que GitHub sature), plus le règlement après 17:30 et le dimanche soir, et à la main (`workflow_dispatch`). Un seul passage dans la nuit suffit : il fige déjà le lendemain. Entre 08:00 et 10:00 Paris, un passage relit le plan (hiver : 07:07–08:47 UTC, été : 06:07–07:47 UTC). Un passage en retard rattrape les jours non réglés ; après 10:00 il ne réécrit pas un gel. Il pousse les JSON puis publie le site. Le déploiement Pages réessaie si l'artefact n'est pas encore visible : c'est ce qui a fait échouer le passage du 15 décembre 2026 à 13:18 Paris. Un commit du robot ne déclenche pas `pages.yml`.
 
 `.github/workflows/pages.yml` — publie aussi `main` lors d'un push fait par une personne.
 
