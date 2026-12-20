@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T00:21:45.190440+01:00",
+  "updated": "2026-12-21T00:43:51.545626+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -835,7 +835,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-21T00:21:45.830449+01:00",
+    "updated": "2026-12-21T00:43:52.230906+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -1267,7 +1267,7 @@
         "reason": "Séance trop courte pour un profil fiable.",
         "no_trade": true,
         "orders_frozen": true,
-        "frozen_at": "2026-12-19T01:18:04.595590+01:00",
+        "frozen_at": "2026-12-21T00:43:52.230906+01:00",
         "orders": [],
         "results": [],
         "daily": {
@@ -1287,8 +1287,7 @@
           "end": "2026-12-21T17:30:00+01:00"
         },
         "upcoming": false,
-        "separate_from_6e": true,
-        "refined_at": "2026-12-21T00:21:45.830449+01:00"
+        "separate_from_6e": true
       },
       {
         "date": "2026-12-25",

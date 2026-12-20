@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T00:21:45.830449+01:00",
+  "updated": "2026-12-21T00:43:52.230906+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -472,12 +472,12 @@
       ],
       "no_trade": true,
       "orders_frozen": true,
-      "frozen_at": "2026-12-19T01:18:04.595590+01:00",
+      "frozen_at": "2026-12-21T00:43:52.230906+01:00",
       "orders": [],
       "results": [],
       "results_locked": true,
       "results_provisional": false,
-      "settled_at": "2026-12-21T00:21:45.830449+01:00",
+      "settled_at": "2026-12-21T00:43:52.230906+01:00",
       "daily": {
         "ticks": 0,
         "usd_6e": 0.0,
@@ -486,20 +486,13 @@
         "n_filled": 0
       },
       "provisional": false,
-      "refined_at": "2026-12-21T00:21:45.830449+01:00",
-      "prior_va": {
-        "val": 27370.0,
-        "vah": 27789.75,
-        "poc": 27447.0
-      },
-      "prepared_from": "2026-12-18",
       "rules_from": "2026-12-10",
+      "phase": "sans_trade",
+      "upcoming": false,
       "window": {
         "start": "2026-12-21T10:00:00+01:00",
         "end": "2026-12-21T17:30:00+01:00"
       },
-      "phase": "sans_trade",
-      "upcoming": false,
       "cumulative": {
         "ticks": 277,
         "usd_6e": 1382.0,
