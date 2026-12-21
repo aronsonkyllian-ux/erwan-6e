@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T23:56:17.812480+01:00",
+  "updated": "2026-12-22T00:09:10.978954+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -975,8 +975,8 @@
       "prepared_from": "2026-12-21",
       "provisional": false,
       "rules_from": "2026-12-10",
-      "phase": "prevu",
-      "upcoming": true,
+      "phase": "fige",
+      "upcoming": false,
       "window": {
         "start": "2026-12-22T10:00:00+01:00",
         "end": "2026-12-22T17:30:00+01:00"
@@ -1078,7 +1078,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-21T23:56:18.703625+01:00",
+    "updated": "2026-12-22T00:09:11.670221+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -1573,7 +1573,7 @@
       {
         "date": "2026-12-22",
         "book": "NQ",
-        "phase": "prevu",
+        "phase": "fige",
         "day_type": "anticipe",
         "day_type_label": "Préparé la veille",
         "reason": "Préparé sur le profil de la veille (VAH, VAL, POC, singles, LVN/HVN, semaine). Rotation si l'ouverture est dans la value area, tendance sinon. Le livre asiatique est une condition sur les barres 01:00–08:00.",
@@ -1720,7 +1720,7 @@
           "start": "2026-12-22T10:00:00+01:00",
           "end": "2026-12-22T17:30:00+01:00"
         },
-        "upcoming": true,
+        "upcoming": false,
         "separate_from_6e": true
       },
       {
@@ -1857,7 +1857,7 @@
         },
         {
           "date": "2026-12-22",
-          "phase": "prevu",
+          "phase": "fige",
           "orders": 4,
           "usd_nq": 0,
           "usd_mnq": 0
