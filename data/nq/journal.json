@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T17:20:15.954102+01:00",
+  "updated": "2026-12-21T23:47:02.406372+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -491,10 +491,29 @@
           ]
         }
       ],
-      "results": [],
-      "results_locked": false,
+      "results": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+          "family": "tendance",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "ACHAT",
+          "filled": false,
+          "state": "pas de cassure confirmée",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        }
+      ],
+      "results_locked": true,
       "results_provisional": false,
-      "settled_at": null,
+      "settled_at": "2026-12-21T23:47:02.406372+01:00",
       "daily": {
         "ticks": 0,
         "usd_6e": 0.0,
@@ -504,11 +523,177 @@
       },
       "provisional": false,
       "rules_from": "2026-12-10",
-      "phase": "en_seance",
+      "phase": "regle",
       "upcoming": false,
       "window": {
         "start": "2026-12-21T10:00:00+01:00",
         "end": "2026-12-21T17:30:00+01:00"
+      },
+      "cumulative": {
+        "ticks": 277,
+        "usd_6e": 1382.0,
+        "usd_m6e": 137.3
+      },
+      "separate_from_backtest": true
+    },
+    {
+      "date": "2026-12-22",
+      "paper": true,
+      "fill": "conservative",
+      "day_type": "anticipe",
+      "day_type_label": "Préparé la veille",
+      "reason": "Préparé sur le profil de la veille (VAH, VAL, POC, singles, LVN/HVN, semaine). Rotation si l'ouverture est dans la value area, tendance sinon. Le livre asiatique est une condition sur les barres 01:00–08:00.",
+      "reasons": [],
+      "no_trade": false,
+      "orders_frozen": true,
+      "frozen_at": "2026-12-21T23:47:02.406372+01:00",
+      "orders": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si l'ouverture est hors value area",
+          "direction": null,
+          "trend": true,
+          "replay": true,
+          "conditional": true,
+          "preplace": false,
+          "family": "tendance",
+          "role": "principale",
+          "role_label": "Stratégie principale",
+          "gate": "outside",
+          "notes": [
+            "Condition : seulement si l'ouverture est hors de la value area de la veille. [E]",
+            "Le sens (achat au-dessus de la VAH, vente sous la VAL) est lu sur la première barre, puis le LVN est rejoué dans l'ordre des bougies. [E]",
+            "Pas un ordre ajouté après 10:00. [P]",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+          ]
+        },
+        {
+          "id": "poc-113092",
+          "setup": "poc",
+          "label": "POC veille (2e contact)",
+          "direction": "CONDITIONNEL",
+          "entry": null,
+          "sl": null,
+          "tp": null,
+          "level": 28273.0,
+          "conditional": true,
+          "preplace": true,
+          "family": "rotation",
+          "role": "principale",
+          "role_label": "Stratégie principale",
+          "rr": 8.36,
+          "risk_ticks": 80,
+          "risk_usd_6e": 400.0,
+          "risk_usd_m6e": 40.0,
+          "scenarios": [
+            {
+              "direction": "VENTE",
+              "entry": 28272.75,
+              "sl": 28292.75,
+              "tp": 28105.5,
+              "risk_ticks": 80,
+              "reward_ticks": 669,
+              "rr": 8.36,
+              "risk_usd_6e": 400.0,
+              "risk_usd_m6e": 40.0,
+              "node": null
+            }
+          ],
+          "confluence": [],
+          "notes": [
+            "Le POC ralentit : on entre au 2e contact seulement, pas au premier. [E]",
+            "Sens fixé par le côté d'où vient le prix (au-dessus → achat vers la VAH). [E]",
+            "Pas de HVN derrière le niveau : stop au plancher de 80 ticks. [P]",
+            "Objectif 2 ticks avant le prochain HVN, le POC ou le bord de VA. [E]",
+            "Pas de confluence avec le profil de la semaine. [K]",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+          ],
+          "gate": "inside"
+        },
+        {
+          "id": "val-112392",
+          "setup": "val",
+          "label": "VAL veille",
+          "direction": "ACHAT",
+          "entry": 28098.25,
+          "sl": 28078.25,
+          "tp": 28272.5,
+          "level": 28098.0,
+          "conditional": false,
+          "preplace": true,
+          "family": "rotation",
+          "role": "principale",
+          "role_label": "Stratégie principale",
+          "rr": 8.71,
+          "risk_ticks": 80,
+          "risk_usd_6e": 400.0,
+          "risk_usd_m6e": 40.0,
+          "confluence": [],
+          "notes": [
+            "Achat de la VAL, objectif vers le POC / le prochain HVN. [E]",
+            "Pas de HVN derrière le niveau : stop au plancher de 80 ticks. [P]",
+            "Objectif 2 ticks avant le prochain HVN, le POC ou le bord de VA. [E]",
+            "Pas de confluence avec le profil de la semaine. [K]",
+            "Filtre R:R minimum ajouté, Erwan n'en donne pas. [P]",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+          ],
+          "gate": "inside"
+        },
+        {
+          "id": "vah-113231",
+          "setup": "vah",
+          "label": "VAH veille",
+          "direction": "VENTE",
+          "entry": 28307.5,
+          "sl": 28327.5,
+          "tp": 28273.5,
+          "level": 28307.75,
+          "conditional": false,
+          "preplace": true,
+          "family": "rotation",
+          "role": "principale",
+          "role_label": "Stratégie principale",
+          "rr": 1.7,
+          "risk_ticks": 80,
+          "risk_usd_6e": 400.0,
+          "risk_usd_m6e": 40.0,
+          "confluence": [],
+          "notes": [
+            "Vente de la VAH, objectif vers le POC / le prochain HVN. [E]",
+            "Pas de HVN derrière le niveau : stop au plancher de 80 ticks. [P]",
+            "Objectif 2 ticks avant le prochain HVN, le POC ou le bord de VA. [E]",
+            "Pas de confluence avec le profil de la semaine. [K]",
+            "Filtre R:R minimum ajouté, Erwan n'en donne pas. [P]",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+          ],
+          "gate": "inside"
+        }
+      ],
+      "results": [],
+      "results_locked": false,
+      "results_provisional": false,
+      "settled_at": null,
+      "daily": {
+        "ticks": 0,
+        "usd_6e": 0.0,
+        "usd_m6e": 0.0,
+        "n_orders": 4,
+        "n_filled": 0
+      },
+      "prior_va": {
+        "val": 28098.0,
+        "vah": 28307.75,
+        "poc": 28273.0
+      },
+      "prepared_from": "2026-12-21",
+      "provisional": false,
+      "rules_from": "2026-12-10",
+      "phase": "prevu",
+      "upcoming": true,
+      "window": {
+        "start": "2026-12-22T10:00:00+01:00",
+        "end": "2026-12-22T17:30:00+01:00"
       },
       "cumulative": {
         "ticks": 277,
