@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T00:52:56.152936+01:00",
+  "updated": "2026-12-21T01:18:37.058114+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -835,7 +835,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-21T00:52:56.903769+01:00",
+    "updated": "2026-12-21T01:18:37.649220+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -1261,20 +1261,39 @@
       {
         "date": "2026-12-21",
         "book": "NQ",
-        "phase": "sans_trade",
-        "day_type": "trop_courte",
-        "day_type_label": "Séance trop courte",
-        "reason": "Séance trop courte pour un profil fiable.",
-        "no_trade": true,
+        "phase": "fige",
+        "day_type": "desequilibre",
+        "day_type_label": "Déséquilibré",
+        "reason": "Ouverture au-dessus du range et hors value area : pas d'ordre à l'avance. Conditionnel — si cassure confirmée + retest du LVN côté VWAP. [E]",
+        "no_trade": false,
         "orders_frozen": true,
-        "frozen_at": "2026-12-21T00:52:56.903769+01:00",
-        "orders": [],
+        "frozen_at": "2026-12-21T01:18:37.649220+01:00",
+        "orders": [
+          {
+            "id": "trend-rule",
+            "setup": "lvn",
+            "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+            "direction": "ACHAT",
+            "trend": true,
+            "replay": true,
+            "conditional": true,
+            "preplace": false,
+            "family": "tendance",
+            "role": "principale",
+            "role_label": "Stratégie principale",
+            "notes": [
+              "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
+              "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+              "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+            ]
+          }
+        ],
         "results": [],
         "daily": {
           "ticks": 0,
           "usd_nq": 0,
           "usd_mnq": 0,
-          "n_orders": 0,
+          "n_orders": 1,
           "n_filled": 0
         },
         "cumulative": {
@@ -1416,8 +1435,8 @@
         },
         {
           "date": "2026-12-21",
-          "phase": "sans_trade",
-          "orders": 0,
+          "phase": "fige",
+          "orders": 1,
           "usd_nq": 0,
           "usd_mnq": 0
         },

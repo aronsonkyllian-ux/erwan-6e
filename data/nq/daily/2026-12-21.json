@@ -2,30 +2,47 @@
   "date": "2026-12-21",
   "paper": true,
   "fill": "conservative",
-  "day_type": "trop_courte",
-  "day_type_label": "Séance trop courte",
-  "reason": "Séance trop courte pour un profil fiable.",
-  "reasons": [
-    "trop_courte"
-  ],
-  "no_trade": true,
+  "day_type": "desequilibre",
+  "day_type_label": "Déséquilibré",
+  "reason": "Ouverture au-dessus du range et hors value area : pas d'ordre à l'avance. Conditionnel — si cassure confirmée + retest du LVN côté VWAP. [E]",
+  "reasons": [],
+  "no_trade": false,
   "orders_frozen": true,
-  "frozen_at": "2026-12-21T00:52:56.903769+01:00",
-  "orders": [],
+  "frozen_at": "2026-12-21T01:18:37.649220+01:00",
+  "orders": [
+    {
+      "id": "trend-rule",
+      "setup": "lvn",
+      "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+      "direction": "ACHAT",
+      "trend": true,
+      "replay": true,
+      "conditional": true,
+      "preplace": false,
+      "family": "tendance",
+      "role": "principale",
+      "role_label": "Stratégie principale",
+      "notes": [
+        "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
+        "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+        "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+      ]
+    }
+  ],
   "results": [],
-  "results_locked": true,
+  "results_locked": false,
   "results_provisional": false,
-  "settled_at": "2026-12-21T00:52:56.903769+01:00",
+  "settled_at": null,
   "daily": {
     "ticks": 0,
     "usd_6e": 0.0,
     "usd_m6e": 0.0,
-    "n_orders": 0,
+    "n_orders": 1,
     "n_filled": 0
   },
   "provisional": false,
   "rules_from": "2026-12-10",
-  "phase": "sans_trade",
+  "phase": "fige",
   "upcoming": false,
   "window": {
     "start": "2026-12-21T10:00:00+01:00",
