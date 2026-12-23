@@ -167,29 +167,104 @@
       ]
     }
   ],
-  "results": [],
-  "results_locked": false,
+  "results": [
+    {
+      "id": "single-21431-1",
+      "setup": "single",
+      "label": "Single print veille",
+      "family": "rotation",
+      "role": "principale",
+      "attempt": 1,
+      "direction": "ACHAT",
+      "filled": true,
+      "state": "stop",
+      "ticks": -21,
+      "usd_6e": -134.25,
+      "usd_m6e": -14.33,
+      "entry": 1.0716,
+      "exit": 1.07055,
+      "entry_t": 1798025400,
+      "exit_t": 1798033500,
+      "sl": 1.0706,
+      "tp": 1.0738
+    },
+    {
+      "id": "single-21512--1",
+      "setup": "single",
+      "label": "Single print veille",
+      "family": "rotation",
+      "role": "principale",
+      "attempt": 0,
+      "direction": "VENTE",
+      "filled": false,
+      "state": "expiré",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": 1.07555,
+      "exit": null,
+      "sl": 1.07655,
+      "tp": 1.0742
+    },
+    {
+      "id": "poc-21478",
+      "setup": "poc",
+      "label": "POC veille (2e contact)",
+      "family": "rotation",
+      "role": "principale",
+      "attempt": 0,
+      "direction": "CONDITIONNEL",
+      "filled": false,
+      "state": "pas de 2e contact",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": null,
+      "exit": null,
+      "sl": null,
+      "tp": null
+    },
+    {
+      "id": "asian-rule",
+      "setup": "asian_va",
+      "label": "VAH/VAL asiatique — condition, connue à la fin de la séance asiatique",
+      "family": "asie",
+      "role": "secondaire",
+      "attempt": 0,
+      "direction": null,
+      "filled": false,
+      "state": "pas de niveau asiatique",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": null,
+      "exit": null,
+      "sl": null,
+      "tp": null
+    }
+  ],
+  "results_locked": true,
   "results_provisional": false,
-  "settled_at": null,
+  "settled_at": "2026-12-23T21:57:32.437418+01:00",
   "daily": {
-    "ticks": 0,
-    "usd_6e": 0.0,
-    "usd_m6e": 0.0,
+    "ticks": -21,
+    "usd_6e": -134.25,
+    "usd_m6e": -14.33,
     "n_orders": 4,
-    "n_filled": 0
+    "n_filled": 1
   },
   "provisional": false,
   "rules_from": "2026-12-10",
-  "phase": "en_seance",
+  "phase": "regle",
   "upcoming": false,
   "window": {
     "start": "2026-12-23T10:00:00+01:00",
     "end": "2026-12-23T17:30:00+01:00"
   },
   "cumulative": {
-    "ticks": -19,
-    "usd_6e": -127.75,
-    "usd_m6e": -15.48
+    "ticks": -40,
+    "usd_6e": -262.0,
+    "usd_m6e": -29.81
   },
   "separate_from_backtest": true
 }

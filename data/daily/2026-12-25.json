@@ -30,9 +30,9 @@
     "end": "2026-12-25T17:30:00+01:00"
   },
   "cumulative": {
-    "ticks": -19,
-    "usd_6e": -127.75,
-    "usd_m6e": -15.48
+    "ticks": -40,
+    "usd_6e": -262.0,
+    "usd_m6e": -29.81
   },
   "separate_from_backtest": true
 }
