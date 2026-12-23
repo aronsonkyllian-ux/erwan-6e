@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-23T07:37:42.723626+01:00",
+  "updated": "2026-12-23T14:34:35.003112+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1297,7 +1297,7 @@
       },
       "provisional": false,
       "rules_from": "2026-12-10",
-      "phase": "fige",
+      "phase": "en_seance",
       "upcoming": false,
       "window": {
         "start": "2026-12-23T10:00:00+01:00",
@@ -1400,7 +1400,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-23T07:37:43.477541+01:00",
+    "updated": "2026-12-23T14:34:35.674105+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -1965,7 +1965,7 @@
       {
         "date": "2026-12-23",
         "book": "NQ",
-        "phase": "fige",
+        "phase": "en_seance",
         "day_type": "rotation",
         "day_type_label": "Rotation",
         "reason": "Ouverture dans la value area de la veille : marché équilibré, fade. [E]",
@@ -2233,7 +2233,7 @@
         },
         {
           "date": "2026-12-23",
-          "phase": "fige",
+          "phase": "en_seance",
           "orders": 3,
           "usd_nq": 0,
           "usd_mnq": 0
