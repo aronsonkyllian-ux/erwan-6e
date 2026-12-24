@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24T07:48:55.187866+01:00",
+  "updated": "2026-12-24T14:40:30.726980+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1540,7 +1540,7 @@
       },
       "provisional": false,
       "rules_from": "2026-12-10",
-      "phase": "fige",
+      "phase": "en_seance",
       "upcoming": false,
       "window": {
         "start": "2026-12-24T10:00:00+01:00",
@@ -1643,7 +1643,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-24T07:48:55.734912+01:00",
+    "updated": "2026-12-24T14:40:31.390020+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -2393,7 +2393,7 @@
       {
         "date": "2026-12-24",
         "book": "NQ",
-        "phase": "fige",
+        "phase": "en_seance",
         "day_type": "desequilibre",
         "day_type_label": "Déséquilibré",
         "reason": "Ouverture au-dessus du range et hors value area : pas d'ordre à l'avance. Conditionnel — si cassure confirmée + retest du LVN côté VWAP. [E]",
@@ -2588,7 +2588,7 @@
         },
         {
           "date": "2026-12-24",
-          "phase": "fige",
+          "phase": "en_seance",
           "orders": 1,
           "usd_nq": 0,
           "usd_mnq": 0
