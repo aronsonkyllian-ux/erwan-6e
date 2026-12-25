@@ -25,7 +25,7 @@
   },
   "rules_from": "2026-12-10",
   "phase": "sans_trade",
-  "upcoming": true,
+  "upcoming": false,
   "window": {
     "start": "2026-12-25T10:00:00+01:00",
     "end": "2026-12-25T17:30:00+01:00"
