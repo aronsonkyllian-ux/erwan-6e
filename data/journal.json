@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T08:30:24.815102+01:00",
+  "updated": "2026-12-28T17:18:14.149733+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1884,7 +1884,7 @@
         "start": "2026-12-28T10:00:00+01:00",
         "end": "2026-12-28T17:30:00+01:00"
       },
-      "phase": "fige",
+      "phase": "en_seance",
       "upcoming": false,
       "cumulative": {
         "ticks": -61,
@@ -1945,7 +1945,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-28T08:30:25.696837+01:00",
+    "updated": "2026-12-28T17:18:14.706174+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -2795,7 +2795,7 @@
       {
         "date": "2026-12-28",
         "book": "NQ",
-        "phase": "fige",
+        "phase": "en_seance",
         "day_type": "indefini",
         "day_type_label": "Indéfini",
         "reason": "Cours de 08:00 dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E]",
@@ -2974,7 +2974,7 @@
         },
         {
           "date": "2026-12-28",
-          "phase": "fige",
+          "phase": "en_seance",
           "orders": 1,
           "usd_nq": 0,
           "usd_mnq": 0
