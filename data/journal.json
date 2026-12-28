@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T17:18:14.149733+01:00",
+  "updated": "2026-12-28T19:02:31.000485+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1866,16 +1866,109 @@
           ]
         }
       ],
-      "results": [],
-      "results_locked": false,
+      "results": [
+        {
+          "id": "single-21500--1",
+          "setup": "single",
+          "label": "Single print veille",
+          "family": "rotation",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "VENTE",
+          "filled": false,
+          "state": "expiré",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": 1.07495,
+          "exit": null,
+          "sl": 1.07595,
+          "tp": 1.0724
+        },
+        {
+          "id": "single-21435-1",
+          "setup": "single",
+          "label": "Single print veille",
+          "family": "rotation",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "ACHAT",
+          "filled": false,
+          "state": "invalidé avant la fenêtre",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": 1.0718,
+          "exit": null,
+          "sl": 1.0708,
+          "tp": 1.07405
+        },
+        {
+          "id": "poc-21446",
+          "setup": "poc",
+          "label": "POC veille (2e contact)",
+          "family": "rotation",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "CONDITIONNEL",
+          "filled": false,
+          "state": "manqué avant la fenêtre",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        },
+        {
+          "id": "asian_val-21432",
+          "setup": "asian_val",
+          "label": "VAL asiatique",
+          "family": "asie",
+          "role": "secondaire",
+          "attempt": 1,
+          "direction": "ACHAT",
+          "filled": true,
+          "state": "objectif",
+          "ticks": 13,
+          "usd_6e": 78.25,
+          "usd_m6e": 6.93,
+          "entry": 1.07165,
+          "exit": 1.0723,
+          "entry_t": 1798448400,
+          "exit_t": 1798450200,
+          "sl": 1.07065,
+          "tp": 1.0723
+        },
+        {
+          "id": "asian_vah-21475",
+          "setup": "asian_vah",
+          "label": "VAH asiatique",
+          "family": "asie",
+          "role": "secondaire",
+          "attempt": 0,
+          "direction": "VENTE",
+          "filled": false,
+          "state": "invalidé avant la fenêtre",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": 1.0737,
+          "exit": null,
+          "sl": 1.0747,
+          "tp": 1.07275
+        }
+      ],
+      "results_locked": true,
       "results_provisional": false,
-      "settled_at": null,
+      "settled_at": "2026-12-28T19:02:31.000485+01:00",
       "daily": {
-        "ticks": 0,
-        "usd_6e": 0.0,
-        "usd_m6e": 0.0,
+        "ticks": 13,
+        "usd_6e": 78.25,
+        "usd_m6e": 6.93,
         "n_orders": 5,
-        "n_filled": 0
+        "n_filled": 1
       },
       "provisional": false,
       "refined_at": "2026-12-28T08:13:28.445625+01:00",
@@ -1884,12 +1977,12 @@
         "start": "2026-12-28T10:00:00+01:00",
         "end": "2026-12-28T17:30:00+01:00"
       },
-      "phase": "en_seance",
+      "phase": "regle",
       "upcoming": false,
       "cumulative": {
-        "ticks": -61,
-        "usd_6e": -396.25,
-        "usd_m6e": -44.14
+        "ticks": -48,
+        "usd_6e": -318.0,
+        "usd_m6e": -37.21
       },
       "separate_from_backtest": true
     },
@@ -1925,17 +2018,17 @@
         "end": "2027-01-01T17:30:00+01:00"
       },
       "cumulative": {
-        "ticks": -61,
-        "usd_6e": -396.25,
-        "usd_m6e": -44.14
+        "ticks": -48,
+        "usd_6e": -318.0,
+        "usd_m6e": -37.21
       },
       "separate_from_backtest": true
     }
   ],
   "cumulative": {
-    "ticks": -61,
-    "usd_6e": -396.25,
-    "usd_m6e": -44.14
+    "ticks": -48,
+    "usd_6e": -318.0,
+    "usd_m6e": -37.21
   },
   "nq": {
     "instrument": "NQ",
@@ -1945,7 +2038,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-28T17:18:14.706174+01:00",
+    "updated": "2026-12-28T19:02:31.781008+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -2795,7 +2888,7 @@
       {
         "date": "2026-12-28",
         "book": "NQ",
-        "phase": "en_seance",
+        "phase": "regle",
         "day_type": "indefini",
         "day_type_label": "Indéfini",
         "reason": "Cours de 08:00 dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E]",
@@ -2822,7 +2915,26 @@
             ]
           }
         ],
-        "results": [],
+        "results": [
+          {
+            "id": "trend-rule",
+            "setup": "lvn",
+            "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+            "family": "tendance",
+            "role": "principale",
+            "attempt": 0,
+            "direction": "VENTE",
+            "filled": false,
+            "state": "pas de cassure confirmée",
+            "ticks": 0,
+            "entry": null,
+            "exit": null,
+            "sl": null,
+            "tp": null,
+            "usd_nq": 0.0,
+            "usd_mnq": 0.0
+          }
+        ],
         "daily": {
           "ticks": 0,
           "usd_nq": 0,
@@ -2974,7 +3086,7 @@
         },
         {
           "date": "2026-12-28",
-          "phase": "en_seance",
+          "phase": "regle",
           "orders": 1,
           "usd_nq": 0,
           "usd_mnq": 0
