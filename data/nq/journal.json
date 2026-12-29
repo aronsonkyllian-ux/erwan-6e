@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T08:44:03.415335+01:00",
+  "updated": "2026-12-29T16:43:19.852249+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1046,7 +1046,7 @@
         "start": "2026-12-29T10:00:00+01:00",
         "end": "2026-12-29T17:30:00+01:00"
       },
-      "phase": "fige",
+      "phase": "en_seance",
       "upcoming": false,
       "cumulative": {
         "ticks": 277,
