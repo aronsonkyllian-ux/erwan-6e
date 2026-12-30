@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30T16:36:17.898175+01:00",
+  "updated": "2026-12-30T22:43:20.893749+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1157,10 +1157,47 @@
           ]
         }
       ],
-      "results": [],
-      "results_locked": false,
+      "results": [
+        {
+          "id": "poc-112868",
+          "setup": "poc",
+          "label": "POC veille (2e contact)",
+          "family": "rotation",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "CONDITIONNEL",
+          "filled": false,
+          "state": "pas de 2e contact",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        },
+        {
+          "id": "vah-113007",
+          "setup": "vah",
+          "label": "VAH veille",
+          "family": "rotation",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "VENTE",
+          "filled": false,
+          "state": "expiré",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": 28251.5,
+          "exit": null,
+          "sl": 28271.5,
+          "tp": 28217.5
+        }
+      ],
+      "results_locked": true,
       "results_provisional": false,
-      "settled_at": null,
+      "settled_at": "2026-12-30T22:43:20.893749+01:00",
       "daily": {
         "ticks": 0,
         "usd_6e": 0.0,
@@ -1181,7 +1218,7 @@
         "vah": 28251.75,
         "poc": 28217.0
       },
-      "phase": "en_seance",
+      "phase": "regle",
       "upcoming": false,
       "cumulative": {
         "ticks": 277,

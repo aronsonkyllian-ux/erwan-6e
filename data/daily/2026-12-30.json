@@ -49,10 +49,47 @@
       ]
     }
   ],
-  "results": [],
-  "results_locked": false,
+  "results": [
+    {
+      "id": "trend-rule",
+      "setup": "lvn",
+      "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+      "family": "tendance",
+      "role": "principale",
+      "attempt": 0,
+      "direction": "VENTE",
+      "filled": false,
+      "state": "pas de cassure confirmée",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": null,
+      "exit": null,
+      "sl": null,
+      "tp": null
+    },
+    {
+      "id": "asian-rule",
+      "setup": "asian_va",
+      "label": "VAH/VAL asiatique — condition, connue à la fin de la séance asiatique",
+      "family": "asie",
+      "role": "secondaire",
+      "attempt": 0,
+      "direction": null,
+      "filled": false,
+      "state": "pas de niveau asiatique",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": null,
+      "exit": null,
+      "sl": null,
+      "tp": null
+    }
+  ],
+  "results_locked": true,
   "results_provisional": false,
-  "settled_at": null,
+  "settled_at": "2026-12-30T22:43:20.206471+01:00",
   "daily": {
     "ticks": 0,
     "usd_6e": 0.0,
@@ -73,7 +110,7 @@
     "vah": 1.07155,
     "poc": 1.0707
   },
-  "phase": "en_seance",
+  "phase": "regle",
   "upcoming": false,
   "cumulative": {
     "ticks": -53,

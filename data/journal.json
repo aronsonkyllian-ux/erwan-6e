@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30T16:36:16.830631+01:00",
+  "updated": "2026-12-30T22:43:20.206471+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -2182,10 +2182,47 @@
           ]
         }
       ],
-      "results": [],
-      "results_locked": false,
+      "results": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+          "family": "tendance",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "VENTE",
+          "filled": false,
+          "state": "pas de cassure confirmée",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        },
+        {
+          "id": "asian-rule",
+          "setup": "asian_va",
+          "label": "VAH/VAL asiatique — condition, connue à la fin de la séance asiatique",
+          "family": "asie",
+          "role": "secondaire",
+          "attempt": 0,
+          "direction": null,
+          "filled": false,
+          "state": "pas de niveau asiatique",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        }
+      ],
+      "results_locked": true,
       "results_provisional": false,
-      "settled_at": null,
+      "settled_at": "2026-12-30T22:43:20.206471+01:00",
       "daily": {
         "ticks": 0,
         "usd_6e": 0.0,
@@ -2206,7 +2243,7 @@
         "vah": 1.07155,
         "poc": 1.0707
       },
-      "phase": "en_seance",
+      "phase": "regle",
       "upcoming": false,
       "cumulative": {
         "ticks": -53,
@@ -2267,7 +2304,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-30T16:36:17.898175+01:00",
+    "updated": "2026-12-30T22:43:20.893749+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -3257,7 +3294,7 @@
       {
         "date": "2026-12-30",
         "book": "NQ",
-        "phase": "en_seance",
+        "phase": "regle",
         "day_type": "rotation",
         "day_type_label": "Rotation",
         "reason": "Cours de 08:00 dans la value area de la veille : marché équilibré, fade. [E]",
@@ -3336,7 +3373,44 @@
             ]
           }
         ],
-        "results": [],
+        "results": [
+          {
+            "id": "poc-112868",
+            "setup": "poc",
+            "label": "POC veille (2e contact)",
+            "family": "rotation",
+            "role": "principale",
+            "attempt": 0,
+            "direction": "CONDITIONNEL",
+            "filled": false,
+            "state": "pas de 2e contact",
+            "ticks": 0,
+            "entry": null,
+            "exit": null,
+            "sl": null,
+            "tp": null,
+            "usd_nq": 0.0,
+            "usd_mnq": 0.0
+          },
+          {
+            "id": "vah-113007",
+            "setup": "vah",
+            "label": "VAH veille",
+            "family": "rotation",
+            "role": "principale",
+            "attempt": 0,
+            "direction": "VENTE",
+            "filled": false,
+            "state": "expiré",
+            "ticks": 0,
+            "entry": 28251.5,
+            "exit": null,
+            "sl": 28271.5,
+            "tp": 28217.5,
+            "usd_nq": 0.0,
+            "usd_mnq": 0.0
+          }
+        ],
         "daily": {
           "ticks": 0,
           "usd_nq": 0,
@@ -3502,7 +3576,7 @@
         },
         {
           "date": "2026-12-30",
-          "phase": "en_seance",
+          "phase": "regle",
           "orders": 2,
           "usd_nq": 0,
           "usd_mnq": 0
