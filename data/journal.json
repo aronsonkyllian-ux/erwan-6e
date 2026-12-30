@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30T07:59:43.735423+01:00",
+  "updated": "2026-12-30T08:23:30.614398+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -2135,9 +2135,9 @@
       "date": "2026-12-30",
       "paper": true,
       "fill": "conservative",
-      "day_type": "indefini",
-      "day_type_label": "Indéfini",
-      "reason": "Ouverture dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E]",
+      "day_type": "desequilibre",
+      "day_type_label": "Déséquilibré",
+      "reason": "Cours de 08:00 en dessous du range et hors value area : pas d'ordre à l'avance. Conditionnel — si cassure confirmée + retest du LVN côté VWAP. [E]",
       "reasons": [],
       "no_trade": false,
       "orders_frozen": true,
@@ -2194,17 +2194,17 @@
         "n_filled": 0
       },
       "provisional": false,
-      "refined_at": "2026-12-30T03:51:16.173076+01:00",
-      "prior_va": {
-        "val": 1.0696,
-        "vah": 1.07155,
-        "poc": 1.0707
-      },
-      "prepared_from": "2026-12-29",
+      "refined_at": "2026-12-30T08:23:30.614398+01:00",
       "rules_from": "2026-12-10",
       "window": {
         "start": "2026-12-30T10:00:00+01:00",
         "end": "2026-12-30T17:30:00+01:00"
+      },
+      "prepared_from": "2026-12-29",
+      "prior_va": {
+        "val": 1.0696,
+        "vah": 1.07155,
+        "poc": 1.0707
       },
       "phase": "fige",
       "upcoming": false,
@@ -2267,7 +2267,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-30T07:59:44.283270+01:00",
+    "updated": "2026-12-30T08:23:31.291053+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -3258,28 +3258,80 @@
         "date": "2026-12-30",
         "book": "NQ",
         "phase": "fige",
-        "day_type": "indefini",
-        "day_type_label": "Indéfini",
-        "reason": "Ouverture dans le range mais hors value area : setup tendance, retest du LVN dans le sens de la cassure, seulement côté VWAP. Pas d'ordre posé à l'avance. [E]",
+        "day_type": "rotation",
+        "day_type_label": "Rotation",
+        "reason": "Cours de 08:00 dans la value area de la veille : marché équilibré, fade. [E]",
         "no_trade": false,
         "orders_frozen": true,
         "frozen_at": "2026-12-29T22:57:28.919769+01:00",
         "orders": [
           {
-            "id": "trend-rule",
-            "setup": "lvn",
-            "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
-            "direction": "VENTE",
-            "trend": true,
-            "replay": true,
+            "id": "poc-112868",
+            "setup": "poc",
+            "label": "POC veille (2e contact)",
+            "direction": "CONDITIONNEL",
+            "entry": null,
+            "sl": null,
+            "tp": null,
+            "level": 28217.0,
             "conditional": true,
-            "preplace": false,
-            "family": "tendance",
+            "preplace": true,
+            "family": "rotation",
             "role": "principale",
             "role_label": "Stratégie principale",
+            "rr": 2.06,
+            "risk_ticks": 80,
+            "risk_usd_6e": 400.0,
+            "risk_usd_m6e": 40.0,
+            "scenarios": [
+              {
+                "direction": "VENTE",
+                "entry": 28216.75,
+                "sl": 28236.75,
+                "tp": 28175.5,
+                "risk_ticks": 80,
+                "reward_ticks": 165,
+                "rr": 2.06,
+                "risk_usd_6e": 400.0,
+                "risk_usd_m6e": 40.0,
+                "node": null
+              }
+            ],
+            "confluence": [],
             "notes": [
-              "Si cassure confirmée + retest du LVN côté VWAP. Pas d'ordre posé à l'avance. [E]",
-              "Au règlement, le journal rejoue les barres dans l'ordre : le LVN n'existe qu'à partir des bougies déjà closes. [E]",
+              "Le POC ralentit : on entre au 2e contact seulement, pas au premier. [E]",
+              "Sens fixé par le côté d'où vient le prix (au-dessus → achat vers la VAH). [E]",
+              "Pas de HVN derrière le niveau : stop au plancher de 80 ticks. [P]",
+              "Objectif 2 ticks avant le prochain HVN, le POC ou le bord de VA. [E]",
+              "Pas de confluence avec le profil de la semaine. [K]",
+              "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
+            ]
+          },
+          {
+            "id": "vah-113007",
+            "setup": "vah",
+            "label": "VAH veille",
+            "direction": "VENTE",
+            "entry": 28251.5,
+            "sl": 28271.5,
+            "tp": 28217.5,
+            "level": 28251.75,
+            "conditional": false,
+            "preplace": true,
+            "family": "rotation",
+            "role": "principale",
+            "role_label": "Stratégie principale",
+            "rr": 1.7,
+            "risk_ticks": 80,
+            "risk_usd_6e": 400.0,
+            "risk_usd_m6e": 40.0,
+            "confluence": [],
+            "notes": [
+              "Vente de la VAH, objectif vers le POC / le prochain HVN. [E]",
+              "Pas de HVN derrière le niveau : stop au plancher de 80 ticks. [P]",
+              "Objectif 2 ticks avant le prochain HVN, le POC ou le bord de VA. [E]",
+              "Pas de confluence avec le profil de la semaine. [K]",
+              "Filtre R:R minimum ajouté, Erwan n'en donne pas. [P]",
               "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
             ]
           }
@@ -3289,7 +3341,7 @@
           "ticks": 0,
           "usd_nq": 0,
           "usd_mnq": 0,
-          "n_orders": 1,
+          "n_orders": 2,
           "n_filled": 0
         },
         "cumulative": {
@@ -3303,7 +3355,7 @@
         },
         "upcoming": false,
         "separate_from_6e": true,
-        "refined_at": "2026-12-30T03:51:16.732530+01:00"
+        "refined_at": "2026-12-30T08:23:31.291053+01:00"
       },
       {
         "date": "2027-01-01",
@@ -3451,7 +3503,7 @@
         {
           "date": "2026-12-30",
           "phase": "fige",
-          "orders": 1,
+          "orders": 2,
           "usd_nq": 0,
           "usd_mnq": 0
         },
