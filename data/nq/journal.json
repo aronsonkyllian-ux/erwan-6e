@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T08:28:16.425965+01:00",
+  "updated": "2026-12-31T15:18:15.411491+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1282,7 +1282,7 @@
         "vah": 28195.75,
         "poc": 28091.0
       },
-      "phase": "fige",
+      "phase": "en_seance",
       "upcoming": false,
       "cumulative": {
         "ticks": 277,
