@@ -57,16 +57,75 @@
       ]
     }
   ],
-  "results": [],
-  "results_locked": false,
+  "results": [
+    {
+      "id": "trend-rule",
+      "setup": "lvn",
+      "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+      "family": "tendance",
+      "role": "principale",
+      "attempt": 0,
+      "direction": "VENTE",
+      "filled": false,
+      "state": "pas de cassure confirmée",
+      "ticks": 0,
+      "usd_6e": 0.0,
+      "usd_m6e": 0.0,
+      "entry": null,
+      "exit": null,
+      "sl": null,
+      "tp": null
+    },
+    {
+      "id": "asian_vah-21263",
+      "setup": "asian_vah",
+      "label": "VAH asiatique",
+      "family": "asie",
+      "role": "secondaire",
+      "attempt": 1,
+      "direction": "VENTE",
+      "filled": true,
+      "state": "objectif",
+      "ticks": 10,
+      "usd_6e": 59.5,
+      "usd_m6e": 5.05,
+      "entry": 1.0631,
+      "exit": 1.0626,
+      "entry_t": 1798709100,
+      "exit_t": 1798709400,
+      "sl": 1.0641,
+      "tp": 1.0626
+    },
+    {
+      "id": "asian_vah-21263#2",
+      "setup": "asian_vah",
+      "label": "VAH asiatique (reprise 2)",
+      "family": "asie",
+      "role": "secondaire",
+      "attempt": 2,
+      "direction": "VENTE",
+      "filled": true,
+      "state": "objectif",
+      "ticks": 10,
+      "usd_6e": 59.5,
+      "usd_m6e": 5.05,
+      "entry": 1.0631,
+      "exit": 1.0626,
+      "entry_t": 1798713300,
+      "exit_t": 1798713900,
+      "sl": 1.0641,
+      "tp": 1.0626
+    }
+  ],
+  "results_locked": true,
   "results_provisional": false,
-  "settled_at": null,
+  "settled_at": "2026-12-31T22:37:59.897450+01:00",
   "daily": {
-    "ticks": 0,
-    "usd_6e": 0.0,
-    "usd_m6e": 0.0,
-    "n_orders": 2,
-    "n_filled": 0
+    "ticks": 20,
+    "usd_6e": 119.0,
+    "usd_m6e": 10.1,
+    "n_orders": 3,
+    "n_filled": 2
   },
   "provisional": false,
   "refined_at": "2026-12-31T08:28:15.915947+01:00",
@@ -81,12 +140,12 @@
     "vah": 1.06635,
     "poc": 1.0659
   },
-  "phase": "en_seance",
+  "phase": "regle",
   "upcoming": false,
   "cumulative": {
-    "ticks": -53,
-    "usd_6e": -355.25,
-    "usd_m6e": -42.74
+    "ticks": -33,
+    "usd_6e": -236.25,
+    "usd_m6e": -32.64
   },
   "separate_from_backtest": true
 }

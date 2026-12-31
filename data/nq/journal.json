@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T16:48:31.422481+01:00",
+  "updated": "2026-12-31T22:38:00.570098+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1258,10 +1258,29 @@
           ]
         }
       ],
-      "results": [],
-      "results_locked": false,
+      "results": [
+        {
+          "id": "trend-rule",
+          "setup": "lvn",
+          "label": "Retest LVN — si cassure confirmée + retest du LVN côté VWAP",
+          "family": "tendance",
+          "role": "principale",
+          "attempt": 0,
+          "direction": "VENTE",
+          "filled": false,
+          "state": "pas de cassure confirmée",
+          "ticks": 0,
+          "usd_6e": 0.0,
+          "usd_m6e": 0.0,
+          "entry": null,
+          "exit": null,
+          "sl": null,
+          "tp": null
+        }
+      ],
+      "results_locked": true,
       "results_provisional": false,
-      "settled_at": null,
+      "settled_at": "2026-12-31T22:38:00.570098+01:00",
       "daily": {
         "ticks": 0,
         "usd_6e": 0.0,
@@ -1282,7 +1301,7 @@
         "vah": 28195.75,
         "poc": 28091.0
       },
-      "phase": "en_seance",
+      "phase": "regle",
       "upcoming": false,
       "cumulative": {
         "ticks": 277,
