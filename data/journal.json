@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T08:04:15.604299+01:00",
+  "updated": "2026-12-31T08:28:15.915947+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -2283,23 +2283,31 @@
           ]
         },
         {
-          "id": "asian-rule",
-          "setup": "asian_va",
-          "label": "VAH/VAL asiatique — condition, connue à la fin de la séance asiatique",
-          "direction": null,
-          "replay": true,
-          "conditional": true,
-          "preplace": false,
-          "trend": false,
+          "id": "asian_vah-21263",
+          "setup": "asian_vah",
+          "label": "VAH asiatique",
+          "direction": "VENTE",
+          "entry": 1.0631,
+          "sl": 1.0641,
+          "tp": 1.0626,
+          "level": 1.06315,
+          "conditional": false,
+          "preplace": true,
           "family": "asie",
           "role": "secondaire",
           "role_label": "Stratégie secondaire",
-          "gate": "asian",
+          "active_until": 1798714800,
+          "one_group": "asian-2026-12-31",
+          "rr": 0.5,
+          "risk_ticks": 20,
+          "risk_usd_6e": 125.0,
+          "risk_usd_m6e": 12.5,
+          "confluence": [],
           "notes": [
-            "Condition figée avant l'ouverture : profil asiatique 01:00–08:00 Europe/Paris. [E]",
-            "Au règlement, le niveau est calculé sur ces barres, dans l'ordre, et les fades partent à 10:00. [E]",
-            "Ce n'est pas un ordre ajouté après 10:00. [P]",
-            "Jusqu'à 3 trades sur un niveau, une seule position ouverte. [P]"
+            "Fade asiatique, entrée 1 tick devant le niveau, objectif VWAP 08:00. [P]",
+            "Stop plancher 20 ticks derrière l'entrée. Un seul des deux côtés est pris. [P]",
+            "Sans filtre de bande VWAP. Un toucher entre 08:00 et le début de la fenêtre ne l'annule pas.",
+            "Jusqu'à 3 trades sur ce niveau dans la journée : après un objectif ou un stop, nouvelle entrée si le prix revient du bon côté. Jamais deux positions ouvertes. [P]"
           ]
         }
       ],
@@ -2315,7 +2323,7 @@
         "n_filled": 0
       },
       "provisional": false,
-      "refined_at": "2026-12-31T08:04:15.604299+01:00",
+      "refined_at": "2026-12-31T08:28:15.915947+01:00",
       "rules_from": "2026-12-10",
       "window": {
         "start": "2026-12-31T10:00:00+01:00",
@@ -2388,7 +2396,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-31T08:04:16.722263+01:00",
+    "updated": "2026-12-31T08:28:16.425965+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
