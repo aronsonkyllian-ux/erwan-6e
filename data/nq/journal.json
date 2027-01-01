@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T23:16:07.330403+01:00",
+  "updated": "2027-01-01T03:37:42.388852+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -1337,7 +1337,7 @@
       },
       "rules_from": "2026-12-10",
       "phase": "sans_trade",
-      "upcoming": true,
+      "upcoming": false,
       "window": {
         "start": "2027-01-01T10:00:00+01:00",
         "end": "2027-01-01T17:30:00+01:00"

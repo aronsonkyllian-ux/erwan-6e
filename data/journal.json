@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T23:16:06.500125+01:00",
+  "updated": "2027-01-01T03:37:41.824968+01:00",
   "paper_start": "2026-12-10",
   "fill": "conservative",
   "separate_from_backtest": true,
@@ -2429,7 +2429,7 @@
         "n_filled": 0
       },
       "phase": "sans_trade",
-      "upcoming": true,
+      "upcoming": false,
       "window": {
         "start": "2027-01-01T09:00:00+01:00",
         "end": "2027-01-01T17:30:00+01:00"
@@ -2669,7 +2669,7 @@
     "no_backtest": true,
     "paper_start": "2026-12-10",
     "fill": "conservative",
-    "updated": "2026-12-31T23:16:07.330403+01:00",
+    "updated": "2027-01-01T03:37:42.388852+01:00",
     "window": "10:00–17:30 Europe/Paris",
     "min_stop_ticks": 80,
     "max_stop_ticks": 80,
@@ -3894,7 +3894,7 @@
           "start": "2027-01-01T10:00:00+01:00",
           "end": "2027-01-01T17:30:00+01:00"
         },
-        "upcoming": true,
+        "upcoming": false,
         "separate_from_6e": true
       },
       {
